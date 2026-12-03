@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GungameOffline UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow+Condensed:wght@500;600;700&family=Courier+Prime&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the game's own UI, gritty street-night arcade, built from Rudra's Make prototype style
+   IDEA: a game build preview — each screen rendered at true 1440x900 and scaled to fit
+   PICTURE: the screens themselves, with the arena render behind menu and HUD
+   COLOUR and TYPE: night #121010, cream #E8DFCC, rust #C4532E, paper #D9D0BC; Anton + Barlow Condensed + Courier Prime
+   LAYOUT: tab row of screens on top, stage below, short notes under each screen */
+:root{color-scheme:dark;--bg:#0b0a09;--ink:#E8DFCC;--or:#C4532E;--mut:#8A8275;--pan:rgba(26,23,21,.95);--paper:#D9D0BC;--dark:#161412}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Courier Prime",monospace;overflow-x:clip}
+.top{padding:18px max(3vw,14px) 10px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:baseline}
+.top h1{font:400 30px/1.05 Anton,sans-serif;margin:0;letter-spacing:.5px}
+.top p{margin:0;color:var(--mut);font-size:14px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:0 max(3vw,14px) 12px}
+nav a{flex:none;font:700 15px "Barlow Condensed",sans-serif;letter-spacing:1px;color:var(--ink);text-decoration:none;padding:10px 14px;border:1px solid rgba(232,223,204,.2);min-height:44px;display:flex;align-items:center}
+nav a[aria-current]{background:var(--or);border-color:var(--or)}
+nav a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.wrap{padding:0 max(3vw,14px) 30px}
+.viewport{position:relative;width:100%;aspect-ratio:16/10;overflow:hidden;border:1px solid rgba(232,223,204,.15)}
+.stage{position:absolute;left:0;top:0;width:1440px;height:900px;transform-origin:0 0}
+.scr{position:absolute;inset:0;display:none;overflow:hidden;background:#121010;font-family:"Barlow Condensed",sans-serif}
+.scr.on{display:block}
+.note{max-width:900px;color:#cfc6b4;font-size:15px;margin:14px 0 0}
+.note b{color:var(--ink)}
+.small{font-size:13px;color:var(--mut);margin-top:6px}
+/* shared pieces */
+.abs{position:absolute}
+.cap{font:700 15px "Barlow Condensed";letter-spacing:3.5px;text-transform:uppercase}
+.lbl{font:700 13px "Barlow Condensed";letter-spacing:2.5px;color:var(--mut);text-transform:uppercase}
+.big{font-family:Anton;font-weight:400;line-height:1}
+.typ{font-family:"Courier Prime";}
+.arena{position:absolute;inset:0;background:url(arena.jpg) center/cover}
+.corner{position:absolute;width:34px;height:34px;border:0 solid rgba(232,223,204,.5)}
+.c1{left:30px;top:30px;border-left-width:2px;border-top-width:2px}.c2{right:30px;top:30px;border-right-width:2px;border-top-width:2px}
+.c3{left:30px;bottom:30px;border-left-width:2px;border-bottom-width:2px}.c4{right:30px;bottom:30px;border-right-width:2px;border-bottom-width:2px}
+.btn{display:flex;justify-content:space-between;align-items:center;width:420px;height:64px;padding:0 24px;font:700 22px "Barlow Condensed";letter-spacing:2px;border-bottom:1px solid rgba(232,223,204,.18);color:var(--ink)}
+.btn i{font-style:normal;font-weight:600;font-size:16px;color:var(--mut)}
+.btn.pri{background:var(--or);border:0;height:72px}.btn.pri i{color:#f3d2c4}
+.btn.out{border:1.5px solid rgba(232,223,204,.6)}
+.panel{position:absolute;background:var(--pan);border:1px solid rgba(232,223,204,.12)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7BC043;margin-right:8px;vertical-align:middle}
+/* character card */
+.card{position:relative;width:200px;height:290px;overflow:hidden;border:2px solid transparent;background:#1a1715}
+.card .glow{position:absolute;inset:0;background:radial-gradient(circle at 50% 38%,var(--c) 0,color-mix(in srgb,var(--c) 45%,#161412) 38%,#161412 78%)}
+.card .hatch{position:absolute;inset:0;background:repeating-linear-gradient(115deg,transparent 0 26px,rgba(255,255,255,.07) 26px 27px)}
+.card svg{position:absolute;left:0;bottom:0;width:100%}
+.card .nm{position:absolute;left:14px;bottom:12px;font:400 30px/1 Anton;color:#E8DFCC}
+.card .no{position:absolute;left:12px;top:10px;font:600 14px "Barlow Condensed";color:rgba(232,223,204,.7)}
+.card .tag{position:absolute;right:10px;top:10px;font:700 11px "Barlow Condensed";letter-spacing:1.5px;padding:4px 8px;background:#161412;color:#E8DFCC}
+.card.sel{border-color:var(--or)}.card.sel .tag{background:var(--or)}
+.card.taken{filter:grayscale(1);opacity:.45}
+/* hud */
+.hpbar{height:14px;background:#2a2522;position:relative;border:1px solid rgba(232,223,204,.2)}
+.hpbar b{position:absolute;left:0;top:0;bottom:0;background:var(--c)}
+.hpbar s{position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;background:rgba(232,223,204,.6)}
+.slot{display:flex;gap:12px;align-items:center;padding:10px 12px;background:rgba(15,13,12,.9);border:1px solid rgba(232,223,204,.15);width:250px}
+.slot .ic{width:42px;height:42px;display:grid;place-items:center;border:1.5px solid var(--a);color:var(--a);font:400 20px Anton}
+.slot .t{flex:1}.slot .t div:first-child{font:700 17px "Barlow Condensed";letter-spacing:1px}
+.slot .bar{height:4px;background:#2a2522;margin-top:6px}.slot .bar b{display:block;height:100%;background:var(--a)}
+.slot .s{font:400 24px Anton}
+.feed div{font:700 16px "Barlow Condensed";letter-spacing:1px;background:rgba(15,13,12,.8);padding:6px 12px;margin-bottom:6px;text-align:left;width:fit-content}
+table.res{border-collapse:collapse;width:916px;color:#161412}
+.res th{font:700 13px "Barlow Condensed";letter-spacing:2.5px;color:#6d665b;text-align:right;padding:0 10px 10px;border-bottom:1px solid #161412}
+.res th:nth-child(-n+2){text-align:left}
+.res td{font:700 22px "Barlow Condensed";padding:0 10px;height:56px;border-bottom:1px solid rgba(22,20,18,.18);text-align:right;font-variant-numeric:tabular-nums}
+.res td:first-child{text-align:left;color:#8a8275;font-weight:500;width:56px}
+.res td:nth-child(2){text-align:left}
+.res .sw{display:inline-block;width:12px;height:12px;margin-right:12px;vertical-align:1px}
+.res tr.you td{background:rgba(232,223,204,.65)}.res tr.you td:first-child{box-shadow:inset 3px 0 var(--or)}
+.res .pill{font:700 11px "Barlow Condensed";letter-spacing:1.5px;padding:3px 7px;background:var(--or);color:#E8DFCC;margin-left:10px;vertical-align:3px}
+@media (prefers-reduced-motion:no-preference){.blink{animation:b 1s steps(2) infinite}@keyframes b{50%{opacity:0}}}
+</style>
+</head>
+<body>
+<div class="top"><h1>GungameOffline: game UI</h1><p>7 screens for the free-for-all deathmatch. Each one is drawn at 1440×900. Sample names and numbers are placeholders.</p></div>
+<nav id="tabs" aria-label="Screens"></nav>
+<div class="wrap">
+  <div class="viewport" id="vp"><div class="stage" id="stage">
+
+  <!-- 1 MAIN MENU -->
+  <section class="scr" id="menu">
+    <div class="arena"></div>
+    <div class="abs" style="inset:0;background:linear-gradient(90deg,rgba(18,16,16,.96),rgba(18,16,16,.55) 55%,rgba(18,16,16,.15))"></div>
+    <i class="corner c1"></i><i class="corner c2"></i><i class="corner c3"></i><i class="corner c4"></i>
+    <div class="abs cap" style="left:54px;top:46px;font-size:13px;opacity:.8">Build 0.9</div>
+    <div class="abs cap" style="right:54px;top:46px;font-size:13px;opacity:.8"><span class="dot"></span>Lobbies online</div>
+    <div class="abs cap" style="left:134px;top:150px;color:var(--or);font-size:16px">Every player for themselves</div>
+    <div class="abs big" style="left:128px;top:178px;font-size:150px;line-height:.9">GUNGAME</div>
+    <div class="abs big" style="left:190px;top:310px;font-size:150px;line-height:.9;color:var(--or)">OFFLINE</div>
+    <div class="abs" style="left:134px;top:472px;width:480px;height:2px;background:rgba(232,223,204,.25)"></div>
+    <div class="abs typ" style="left:134px;top:494px;font-size:17px;line-height:1.6;opacity:.85">Grab power-ups. Rack up kills.<br>Top the board. Top of the hill.</div>
+    <div class="abs" style="left:134px;top:575px;display:grid;gap:12px">
+      <div class="btn pri">HOST LOBBY<i>01</i></div><div class="btn out">JOIN LOBBY<i>02</i></div>
+      <div class="btn">HOW TO PLAY<i>03</i></div><div class="btn">SETTINGS<i>04</i></div>
+    </div>
+    <div class="abs cap" style="right:54px;bottom:44px;font-size:16px;letter-spacing:1px;display:flex;gap:22px">
+      <span>WASD <small style="color:var(--mut);font-size:12px">MOVE</small></span><span>MOUSE <small style="color:var(--mut);font-size:12px">AIM</small></span><span>LMB <small style="color:var(--mut);font-size:12px">FIRE</small></span><span>SPACE <small style="color:var(--mut);font-size:12px">DASH</small></span></div>
+  </section>
+
+  <!-- 2 JOIN LOBBY -->
+  <section class="scr" id="join">
+    <div class="arena"></div><div class="abs" style="inset:0;background:rgba(14,12,11,.8)"></div>
+    <i class="corner c1"></i><i class="corner c2"></i><i class="corner c3"></i><i class="corner c4"></i>
+    <div class="abs big" style="left:54px;top:40px;font-size:28px;opacity:.6">GUNGAME OFFLINE</div>
+    <div class="panel" style="left:440px;top:225px;width:560px;padding:44px 48px">
+      <div class="cap" style="color:var(--or)">Join lobby</div>
+      <div class="big" style="font-size:52px;margin:10px 0 8px">ENTER THE CODE</div>
+      <div class="typ" style="font-size:15px;opacity:.75">Ask your host for the 6-character lobby code.</div>
+      <div style="display:flex;gap:10px;align-items:center;margin:30px 0 14px" id="code"></div>
+      <div style="display:flex;gap:14px;margin-top:34px"><div class="btn out" style="width:auto;flex:1">BACK<i>ESC</i></div><div class="btn pri" style="width:auto;flex:1;height:64px">JOIN<i>ENTER</i></div></div>
+    </div>
+  </section>
+
+  <!-- 3 WAITING ROOM -->
+  <section class="scr" id="lobby">
+    <i class="corner c1"></i><i class="corner c2"></i><i class="corner c3"></i><i class="corner c4"></i>
+    <div class="abs cap" style="left:64px;top:48px;letter-spacing:1.5px">← LEAVE LOBBY</div>
+    <div class="abs cap" style="right:64px;top:48px;font-size:13px;opacity:.8"><span class="dot"></span>Lobby open</div>
+    <div class="abs cap" style="left:64px;top:96px;color:var(--or)">Lobby · you are the host</div>
+    <div class="abs big" style="left:64px;top:122px;font-size:64px">WAITING FOR PLAYERS</div>
+    <div class="panel" style="left:64px;top:230px;width:560px;height:230px;padding:28px 32px">
+      <div class="lbl">Lobby code</div>
+      <div class="big" style="font-size:88px;letter-spacing:6px;margin-top:6px">K7Q-4XM</div>
+      <div style="display:flex;gap:20px;align-items:center;margin-top:14px"><div class="cap" style="background:var(--or);padding:12px 20px;letter-spacing:2px">COPY CODE</div><div class="typ" style="font-size:13px;opacity:.65;line-height:1.5">Share this with your crew.</div></div>
+    </div>
+    <div class="panel" style="left:64px;top:480px;width:560px;height:350px;padding:24px 32px">
+      <div style="display:flex;justify-content:space-between"><span class="lbl">Players</span><span class="cap" style="letter-spacing:1px">5 / 8</span></div>
+      <div id="slots" style="margin-top:10px"></div>
+    </div>
+    <div class="panel" style="left:660px;top:230px;width:716px;height:540px;padding:24px 36px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="lbl">Match settings</span><span class="cap" style="font-size:12px;color:var(--or);border:1px solid var(--or);padding:4px 10px;letter-spacing:2px">Host can edit</span></div>
+      <div class="lbl" style="margin-top:18px">Game mode</div>
+      <div style="display:flex;align-items:center;gap:22px;height:64px;padding:0 20px;margin-top:8px;background:#0F0D0C;border:1px solid rgba(232,223,204,.2)"><span class="big" style="font-size:30px">DEATHMATCH</span><span style="flex:1"></span><span style="font-size:22px">▾</span></div>
+      
+      <div class="lbl" style="margin-top:20px">Match time</div>
+      <div style="display:flex;align-items:baseline;gap:14px"><span class="big" style="font-size:56px">10:00</span><span class="lbl">minutes</span></div>
+      <div style="display:flex;gap:8px;margin-top:12px" id="times"></div>
+      <div class="lbl" style="margin-top:20px">Map</div>
+      <div style="display:flex;align-items:center;gap:22px;height:64px;padding:0 20px;margin-top:8px;background:#0F0D0C;border:1px solid rgba(232,223,204,.2)"><span class="big" style="font-size:30px">ALLEY WAY</span><span style="flex:1"></span><span style="font-size:22px">▾</span></div>
+      
+      <div style="height:1px;background:rgba(232,223,204,.12);margin:18px 0 14px"></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr)" id="facts"></div>
+      
+    </div>
+    <div class="abs btn pri" style="left:1016px;top:790px;width:360px;height:58px;font-size:24px" data-go>CHARACTER SELECT<i style="font-size:14px">→</i></div>
+  </section>
+
+  <!-- 4 CHARACTER SELECT -->
+  <section class="scr" id="lobbyp"></section>
+  <section class="scr" id="select" style="background:var(--paper);color:#161412">
+    <div class="abs cap" style="left:64px;top:46px;letter-spacing:1.5px">← BACK</div>
+    <div class="abs cap" style="left:0;right:0;top:34px;text-align:center;color:var(--or)">Choose your fighter</div>
+    <div class="abs big" style="left:0;right:0;top:60px;text-align:center;font-size:64px">WHO OWNS THE NIGHT?</div>
+    <div class="abs cap" style="right:64px;top:46px;letter-spacing:1.5px">LOCKS IN <span class="big" style="font-size:22px;color:var(--or)">0:12</span></div>
+    <div class="abs" style="left:64px;top:170px;width:270px;height:690px;overflow:hidden">
+      <div id="grid" style="display:grid;gap:8px;padding-right:14px"></div>
+      <div style="position:absolute;left:0;right:14px;bottom:0;height:60px;background:linear-gradient(transparent,var(--paper));pointer-events:none"></div>
+      <div style="position:absolute;right:0;top:0;bottom:0;width:4px;background:rgba(22,20,18,.12)"><div style="height:62%;background:#161412"></div></div>
+    </div>
+    <div class="abs" id="stage3d" style="left:364px;top:170px;width:570px;height:690px;background:#05060b url(chars/rudransh.jpg) center 70%/auto 108% no-repeat;overflow:hidden">
+      <div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 55%,transparent 45%,rgba(5,6,11,.85))"></div>
+      <div class="cap" style="position:absolute;left:22px;top:18px;font-size:13px;color:rgba(232,223,204,.7)" id="stagen">08 / 08</div>
+      
+    </div>
+    <div class="abs" style="left:964px;top:178px;width:412px">
+      <div style="display:flex;justify-content:space-between;border-bottom:1px solid rgba(22,20,18,.3);padding-bottom:10px"><span class="cap" style="font-size:14px">Your fighter</span><span class="big" style="color:var(--or)">///</span></div>
+      <div class="big" style="font-size:72px;margin-top:18px" id="pname">RUDRANSH</div>
+      <div style="display:flex;align-items:center;gap:14px;margin-top:14px"><span id="pswatch" style="width:44px;height:44px;border:2px solid #161412"></span><div><div class="lbl" style="color:#6d665b">Your colour</div><div class="cap" style="letter-spacing:1px;font-size:20px" id="pcol">White</div></div></div>
+      <div class="lbl" style="margin-top:18px;color:#6d665b">Deathmatch · 10 min · Alley Way</div>
+      <div class="btn" style="position:absolute;left:0;top:612px;width:412px;background:#161412;border:0;height:70px" data-lock>LOCK IN</div>
+    </div>
+  </section>
+
+  <!-- 5 HUD -->
+  <section class="scr" id="hud">
+    <div class="arena" style="background-size:2374px;background-position:-467px -737px"></div>
+    <div class="abs" style="inset:0;background:radial-gradient(circle at 50% 50%,transparent 40%,rgba(0,0,0,.55))"></div>
+    <svg class="abs" style="inset:0" width="1440" height="900" viewBox="0 0 1440 900" id="world"></svg>
+    <div class="abs" style="right:44px;top:28px;width:200px;height:200px;background:rgba(15,13,12,.88);border:1px solid rgba(232,223,204,.2)" id="mini"></div>
+    <div class="abs feed" style="left:44px;top:28px" id="feed"></div>
+    <!-- player panel: health bar + dash only -->
+    <div class="abs" style="left:44px;bottom:40px;display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding:14px 16px;background:rgba(15,13,12,.85);--c:#3FCB55">
+      <div style="display:flex;gap:14px;align-items:center"><span title="Health" style="width:28px;height:28px;display:grid;place-items:center;background:#E8DFCC;border-radius:5px;margin-right:-4px"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="6" y="1" width="6" height="16" fill="#5aa832"/><rect x="1" y="6" width="16" height="6" fill="#5aa832"/></svg></span><div class="hpbar" style="width:320px;height:18px"><b style="width:84%"></b><s></s></div></div>
+      <span title="Dash" style="width:44px;height:44px;display:grid;place-items:center;background:#E8DFCC;color:#161412;font:400 22px Anton;box-shadow:0 0 14px rgba(232,223,204,.45)">»</span>
+    </div>
+    <!-- abilities + minimap -->
+    <div class="abs" style="right:44px;bottom:40px;display:grid;gap:10px;justify-items:end">
+      <div style="width:250px;display:flex;justify-content:flex-end;align-items:flex-end;gap:14px;padding:4px 6px"><span class="big" style="font-size:56px;line-height:1">25</span><span class="big" style="font-size:22px;color:var(--mut);padding-bottom:4px">50</span></div>
+      <div style="display:flex;gap:12px"><div title="Ricochet" style="position:relative;width:60px;height:60px;border:2px solid #6fb3ff;background:#6fb3ff55;display:grid;place-items:center;box-shadow:0 0 12px #6fb3ff55"><span style="font:400 32px Anton;color:#fff">R</span><i style="position:absolute;inset:0;background:conic-gradient(rgba(8,7,6,.82) 0 30%,transparent 30% 100%)"></i></div><div title="Frost Rounds" style="position:relative;width:60px;height:60px;border:2px solid #E8A060;background:#E8A06055;display:grid;place-items:center;box-shadow:0 0 12px #E8A06055"><span style="font:400 32px Anton;color:#fff">F</span><i style="position:absolute;inset:0;background:conic-gradient(rgba(8,7,6,.82) 0 70%,transparent 70% 100%)"></i></div></div>
+    </div>
+  </section>
+
+  <!-- 6 RESPAWN -->
+  <section class="scr" id="respawn">
+    <div class="arena" style="background-size:2374px;background-position:-467px -737px;filter:grayscale(.85) brightness(.55)"></div>
+    <div class="abs" style="inset:0;background:radial-gradient(circle,rgba(18,16,16,.35),rgba(18,16,16,.9))"></div>
+    <div class="abs" style="left:0;right:0;top:220px;text-align:center">
+      <div class="cap">Eliminated by</div>
+      <div class="big" style="font-size:72px;color:#F2C14E;margin-top:6px">VINAY</div>
+      <div class="lbl" style="margin-top:4px">with Big Bore + Seeker</div>
+      <div class="cap" style="margin-top:40px">Respawning in</div>
+      <div class="big blink" style="font-size:170px;color:var(--or);margin-top:6px">3</div>
+      <div style="width:360px;height:6px;background:#2a2522;margin:18px auto 0"><div style="width:33%;height:100%;background:var(--or)"></div></div>
+    </div>
+  </section>
+
+  <section class="scr" id="selhost" style="background:var(--paper);color:#161412"></section>
+  <section class="scr" id="selwait" style="background:var(--paper);color:#161412"></section>
+
+  <!-- 6a RESPAWNED (spawn shield) -->
+  <section class="scr" id="spawned"></section>
+
+  <!-- 6b TAB LEADERBOARD -->
+  <section class="scr" id="scores">
+    <div class="arena" style="background-size:2374px;background-position:-467px -737px"></div>
+    <div class="abs" style="inset:0;background:rgba(12,10,9,.72)"></div>
+    <div class="panel" style="left:360px;top:120px;width:720px;padding:30px 36px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1px solid rgba(232,223,204,.2);padding-bottom:16px">
+        <div><div class="cap" style="color:var(--or)">Deathmatch · Alley Way</div><div class="big" style="font-size:52px;margin-top:6px">LEADERBOARD</div></div>
+        <div style="text-align:right"><div class="lbl">Time left</div><div class="big" style="font-size:52px">08:42</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:50px 1fr 90px 90px;padding:14px 0 6px" class="lbl"><span>#</span><span>Player</span><span style="text-align:right">Kills</span><span style="text-align:right">Deaths</span></div>
+      <div id="lbrows"></div>
+    </div>
+    <div class="abs" style="left:44px;bottom:40px;display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding:14px 16px;background:rgba(15,13,12,.85);--c:#3FCB55">
+      <div style="display:flex;gap:14px;align-items:center"><span title="Health" style="width:28px;height:28px;display:grid;place-items:center;background:#E8DFCC;border-radius:5px;margin-right:-4px"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="6" y="1" width="6" height="16" fill="#5aa832"/><rect x="1" y="6" width="16" height="6" fill="#5aa832"/></svg></span><div class="hpbar" style="width:320px;height:18px"><b style="width:84%"></b><s></s></div></div>
+      <span title="Dash used" style="width:44px;height:44px;display:grid;place-items:center;border:2px solid rgba(232,223,204,.25);color:rgba(232,223,204,.25);font:400 22px Anton">»</span>
+    </div>
+  </section>
+
+  <!-- 7 RESULTS -->
+  <section class="scr" id="results" style="background:var(--paper);color:#161412">
+    <div class="abs" style="right:0;top:0;bottom:0;width:430px;background:url(arena.jpg) center/cover;filter:grayscale(.4)"></div>
+    <div class="abs" style="right:0;top:0;bottom:0;width:430px;background:linear-gradient(90deg,var(--paper),rgba(217,208,188,.15))"></div>
+    <div class="abs cap" style="left:64px;top:66px;color:var(--or)">Match complete · Alley Way · 10:00</div>
+    <div class="abs big" style="left:64px;top:96px;font-size:76px">ARYA IS TOP OF THE HILL.</div>
+    <div class="abs" style="right:64px;top:70px;text-align:right"><div class="cap" style="font-size:13px">You finished</div><div class="big" style="font-size:110px;line-height:.95">2ND</div><div class="cap" style="color:#161412">of 8</div></div>
+    <div class="abs" style="left:64px;top:240px;width:1312px;height:2px;background:#161412"></div>
+    <table class="res abs" style="left:64px;top:276px"><thead><tr><th>#</th><th>Player</th><th>Kills</th><th>Deaths</th><th>Damage</th></tr></thead><tbody id="rows"></tbody></table>
+    <div class="abs" style="left:1022px;top:290px;width:354px;padding:28px;background:rgba(232,223,204,.92);border:1px solid rgba(22,20,18,.15)">
+      <div class="cap" style="color:var(--or)">Your match</div>
+      <div id="stats" style="margin-top:12px"></div>
+    </div>
+    <div class="abs" style="left:1022px;top:742px;display:flex;gap:12px">
+      <div class="btn" style="width:180px;height:64px;border:1.5px solid #161412;color:#161412;font-size:18px;justify-content:center">BACK TO LOBBY</div>
+      <div class="btn pri" style="width:162px;height:64px;font-size:21px;padding:0 18px">PLAY AGAIN<i>↻</i></div>
+    </div>
+  </section>
+
+  </div></div>
+  <p class="note" id="note"></p>
+  <p class="small">Character colours are suggestions; swap any of them. The arena is your top-down render.</p>
+</div>
+
+<script>
+{
+const CH=[["Arya","#E84A3C","Red"],["Vinay","#F2C14E","Gold"],["Anagh","#2EC4B6","Teal"],["Abhyudeet","#8AC926","Lime"],["Tan","#9B5DE5","Violet"],["Smit","#FF5DA2","Pink"],["Aryan","#3A86FF","Blue"],["Rudransh","#EDEDED","White"]];
+const col=n=>CH.find(c=>c[0]===n)[1];
+const S=[
+ ["menu","Main menu","<b>Main menu.</b> Host Lobby and Join Lobby. Hosting creates a lobby and a code. Controls read WASD move, mouse aim, LMB fire, Space dash."],
+ ["join","Join lobby","<b>Join lobby.</b> Type the host’s 6-character code, then Join."],
+ ["lobby","Waiting room","<b>Waiting room (host view).</b> Lobby code with a copy button, up to 8 player slots, and match settings: game mode (Deathmatch for now), match time from 5 to 15 minutes, and map (Alley Way for now, more maps later). Only the host can edit settings and sees the Character Select button, which takes everyone to character select. Other players see the same screen read-only."],
+ ["lobbyp","Waiting room (player)","<b>Waiting room (other players).</b> Same lobby, but only the host can move everyone to character select. Other players see the settings without the Host can edit tag, and a greyed-out Waiting for host in place of the button."],
+ ["select","Character select","<b>Character select.</b> Everyone, host included, presses <b>Lock In</b> to confirm their character. Left: all 8 characters in a vertical list that scrolls if it gets long. Taken characters are greyed out. Middle: the selected character’s model, big. Right: name, colour and Lock In. Click any free character in the list to see their model and colour."],
+ ["selhost","Select: host locked in","<b>Host, after locking in.</b> The host\u2019s Lock In button turns into <b>Start Game</b>. Pressing it starts the match for everyone. Players who haven\u2019t locked in yet get the character they have selected."],
+ ["selwait","Select: player locked in","<b>Other players, after locking in.</b> Their Lock In button greys out as <b>Locked in</b> and they wait for the host to start the game."],
+ ["hud","In-game HUD","<b>HUD.</b> Your character stays in the centre while the arena scrolls. The camera shows about 23% of the arena at once. You aim at the crosshair (mouse). No kills, timer or rank on screen (hold Tab for the leaderboard). The current top killer wears a gold crown and glows gold in the world (no leader box). Kill feed in character colours. Bottom-left: your health bar in green (tick at 100) with the dash icon below it, which fades out once used. You hold at most 1 dash. Using it empties the slot, and your next kill refills it (it never stacks to 2). Top-right: minimap zoomed to the quarter of the map around you, with you always in the centre, showing nearby pickup spots and heal packs, plus your ammo: 25 in the magazine big, with reserve ammo small next to it (50 max, 2 spare mags) and up to 2 ability icons. Each icon has a clock-style dark sweep that fills clockwise as its 20 seconds run out (no numbers or names). Heal packs also refill all ammo."],
+ ["respawn","Respawning","<b>Respawn.</b> Shows who got you and a 3-second countdown. Nothing else."],
+ ["spawned","Spawn shield","<b>Just respawned.</b> Normal HUD, full health, 1 dash, full ammo (25 / 50) and no abilities. Your character glows blue with a shield ring and \u201cINVINCIBLE\u201d shows under you in the middle of the screen. You can\u2019t take damage until the shield ends: after 1.5 s, or the moment you shoot."],
+ ["scores","Tab scores","<b>Leaderboard (hold Tab).</b> The HUD no longer shows kills, timer or rank. Holding Tab opens this board: time left, every player\u2019s kills and deaths, the leader\u2019s crown and your row highlighted. Bottom-left shows the dash after it\u2019s been used: the icon fades out until your next kill refills it."],
+ ["results","Results","<b>Results.</b> Placement out of 8 and the winner. The table is ranked by kills, then fewest deaths, then most damage. Team score, assists, rounds survived, reputation and level are removed."]];
+const tabs=document.getElementById('tabs');
+tabs.innerHTML=S.map(s=>`<a href="#${s[0]}">${s[1]}</a>`).join('');
+function show(){const id=(location.hash||'#menu').slice(1);const s=S.find(x=>x[0]===id)||S[0];
+ document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id===s[0]));
+ tabs.querySelectorAll('a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+s[0]));
+ document.getElementById('note').innerHTML=s[2];}
+addEventListener('hashchange',show);show();
+addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const i=S.findIndex(s=>'#'+s[0]===(location.hash||'#menu'));const j=(i+(e.key==='ArrowRight'?1:S.length-1))%S.length;location.hash=S[j][0];});
+const vp=document.getElementById('vp'),st=document.getElementById('stage');
+const fit=new ResizeObserver(()=>{st.style.transform=`scale(${vp.clientWidth/1440})`;});fit.observe(vp);
+// join code
+document.getElementById('code').innerHTML=['K','7','Q','-','4','',''].map((c,i)=>c==='-'?'<span class="big" style="font-size:32px;color:#8A8275">–</span>':`<div style="width:62px;height:78px;display:grid;place-items:center;background:#0F0D0C;border:${i===5?'2px solid #C4532E':'1px solid rgba(232,223,204,.25)'}" class="big">${c?`<span style="font-size:40px">${c}</span>`:(i===5?'<span class="blink" style="width:3px;height:38px;background:#C4532E;display:block"></span>':'')}</div>`).join('');
+// lobby
+const slots=[["Player 1","HOST · YOU","#C4532E"],["Player 2","READY","#7BC043"],["Player 3","READY","#7BC043"],["Player 4","READY","#7BC043"],["Player 5","JOINED","#8A8275"],["","",""],["","",""],["","",""]];
+document.getElementById('slots').innerHTML=slots.map((s,i)=>`<div style="display:flex;gap:14px;align-items:center;height:33px;border-bottom:1px solid rgba(232,223,204,.08)"><span style="font:600 14px 'Barlow Condensed';color:#8A8275">0${i+1}</span><span style="flex:1;${s[0]?"font:700 18px 'Barlow Condensed'":"font:14px 'Courier Prime';opacity:.4"}">${s[0]||'Waiting for player…'}</span><span style="font:700 13px 'Barlow Condensed';letter-spacing:2px;color:${s[2]}">${s[1]}</span></div>`).join('');
+document.getElementById('times').innerHTML=[5,8,10,12,15].map(v=>`<div style="width:120px;height:52px;display:grid;place-items:center;font:700 18px 'Barlow Condensed';letter-spacing:1px;${v===10?'background:#C4532E':'background:#0F0D0C;border:1px solid rgba(232,223,204,.2);opacity:.8'}">${v} MIN</div>`).join('');
+document.getElementById('facts').innerHTML=[["Players","Up to 8"]].map(f=>`<div><div class="lbl" style="font-size:12px">${f[0]}</div><div style="font:700 20px 'Barlow Condensed';text-transform:uppercase">${f[1]}</div></div>`).join('');
+// select grid
+const fig=`<svg viewBox="0 0 200 230"><ellipse cx="100" cy="96" rx="40" ry="50" fill="#3a2f28"/><ellipse cx="94" cy="92" rx="34" ry="46" fill="#4e3f35"/><rect x="82" y="134" width="36" height="34" fill="#3a2f28"/><path d="M14 230 Q20 160 100 158 Q180 160 186 230Z" fill="#141210"/></svg>`;
+const state={Smit:'taken',Aryan:'taken'};
+let cur='Rudransh';
+const row=(c,i)=>{const st=c[0]===cur?'sel':(state[c[0]]==='taken'?'taken':'');return `<div data-n="${c[0]}" role="button" tabindex="${st==='taken'?-1:0}" style="cursor:${st==='taken'?'default':'pointer'};display:flex;align-items:center;gap:12px;height:76px;padding:0 12px;background:${st==='sel'?'#161412':'rgba(232,223,204,.6)'};${st==='sel'?'box-shadow:inset 4px 0 '+c[1]+';':''}${st==='taken'?'opacity:.45;filter:grayscale(1);':''}"><div style="width:52px;height:52px;flex:none;border-radius:50%;background:#05060b url(chars/${c[0].toLowerCase()}.jpg) 50% 12%/150% no-repeat;box-shadow:0 0 0 2px ${c[1]}"></div><div style="flex:1"><div style="font:600 12px 'Barlow Condensed';color:${st==='sel'?'#8A8275':'#6d665b'}">0${i+1}</div><div style="font:400 24px/1 Anton;color:${st==='sel'?'#E8DFCC':'#161412'}">${c[0].toUpperCase()}</div></div>${st==='sel'?'<span style="font:700 11px Barlow Condensed;letter-spacing:1.5px;padding:3px 7px;background:#C4532E;color:#E8DFCC">YOU</span>':st==='taken'?'<span style="font:700 11px Barlow Condensed;letter-spacing:1.5px;padding:3px 7px;background:#161412;color:#E8DFCC">TAKEN</span>':`<span style="width:12px;height:12px;background:${c[1]}"></span>`}</div>`};
+function pick(n){const i=CH.findIndex(c=>c[0]===n);const c=CH[i];cur=n;
+ document.getElementById('grid').innerHTML=CH.map(row).join('');
+ document.getElementById('stage3d').style.backgroundImage=`url(chars/${n.toLowerCase()}.jpg)`;
+ document.getElementById('stagen').textContent=`0${i+1} / 08`;
+ document.getElementById('pname').textContent=n.toUpperCase();
+ document.getElementById('pname').style.fontSize=n.length>7?'60px':'72px';
+ document.getElementById('pswatch').style.background=c[1];
+ document.getElementById('pcol').textContent=c[2];
+}
+document.getElementById('grid').addEventListener('click',e=>{const r=e.target.closest('[data-n]');if(r&&state[r.dataset.n]!=='taken')pick(r.dataset.n);});
+document.getElementById('grid').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const r=e.target.closest('[data-n]');if(r&&state[r.dataset.n]!=='taken'){e.preventDefault();pick(r.dataset.n);}}});
+pick('Rudransh');
+// hud world
+const me=[720,450],aim=[1010,300];
+const ang=Math.atan2(aim[1]-me[1],aim[0]-me[0])*180/Math.PI;
+const p=(x,y,c,n,hp,a,k)=>`<g transform="translate(${x} ${y})"><ellipse cx="4" cy="8" rx="24" ry="22" fill="#000" opacity=".45"/>${k?'<circle r="34" fill="#FFD23F" opacity=".35" filter="url(#b)"/><circle r="25" fill="none" stroke="#FFD23F" stroke-width="3"/>':''}<g transform="rotate(${a})"><rect x="8" y="-5" width="34" height="10" rx="2" fill="#1c1a18" stroke="#000"/></g><circle r="20" fill="${c}" stroke="#111" stroke-width="3"/><circle r="8" fill="#000" opacity=".25"/>${n?`${k?'<path d="M-15 -54 L-15 -66 L-8 -60 L0 -71 L8 -60 L15 -66 L15 -54 Z" fill="#FFD23F" stroke="#7a5a00" stroke-width="1.5"/>':''}<text y="${k?-76:-44}" text-anchor="middle" fill="${c}" font-family="Barlow Condensed" font-weight="700" font-size="15" letter-spacing="1.5">${n}</text><rect x="-24" y="-38" width="48" height="5" fill="#2a2522"/><rect x="-24" y="-38" width="${48*hp}" height="5" fill="${c}"/>`:''}</g>`;
+const tr=(x1,y1,x2,y2,c)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="7" stroke-linecap="round" opacity=".35" filter="url(#b)"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`;
+document.getElementById('world').innerHTML=`<defs><filter id="b"><feGaussianBlur stdDeviation="4"/></filter></defs><g transform="translate(720 450) scale(.913) translate(-720 -450)">
+<g transform="translate(470 300)"><circle r="26" fill="#7BC043" opacity=".18" filter="url(#b)"/><rect x="-16" y="-16" width="32" height="32" rx="6" fill="#E8DFCC"/><rect x="-4" y="-11" width="8" height="22" fill="#5aa832"/><rect x="-11" y="-4" width="22" height="8" fill="#5aa832"/><text y="42" text-anchor="middle" fill="#E8DFCC" font-family="Barlow Condensed" font-weight="700" font-size="12" letter-spacing="1.5" opacity=".8">HEAL PACK · REFILLS AMMO</text></g>
+<g transform="translate(930 690)"><circle r="40" fill="#6fb3ff" opacity=".2" filter="url(#b)"/><rect x="-18" y="-18" width="36" height="36" transform="rotate(45)" fill="none" stroke="#6fb3ff" stroke-width="3"/><text y="7" text-anchor="middle" fill="#6fb3ff" font-family="Anton" font-size="20">?</text><text y="50" text-anchor="middle" fill="#E8DFCC" font-family="Barlow Condensed" font-weight="700" font-size="12" letter-spacing="1.5" opacity=".8">ABILITY · 5s</text></g>
+${tr(762,423,900,352,'#EDEDED')}${tr(290,530,410,440,'#2EC4B6')}${tr(1110,268,1040,282,'#F2C14E')}
+${p(1150,250,'#F2C14E','VINAY',.55,170,1)}${p(250,560,'#2EC4B6','ANAGH',.8,-37)}${p(me[0],me[1],'#EDEDED','',0,ang)}
+<g transform="translate(${aim[0]} ${aim[1]})" stroke="#C4532E" stroke-width="2.5"><line x1="-26" x2="-8"/><line x1="8" x2="26"/><line y1="-26" y2="-8"/><line y1="8" y2="26"/><circle r="2.5" fill="#C4532E"/></g></g>`;
+const feed=[["Arya","Tan"],["Rudransh","Vinay"],["Smit","Abhyudeet"]];
+document.getElementById('feed').innerHTML=feed.map(f=>`<div${f[0]==='Rudransh'?' style="border-left:3px solid #C4532E"':''}><span style="color:${col(f[0])}">${f[0].toUpperCase()}</span><svg width="46" height="16" viewBox="0 0 46 16" style="margin:0 2px 0 8px;vertical-align:middle" fill="#EDEDED"><path d="M0 4 L9 4 L11 5 L11 9 L3 11 L0 11 Z"/><rect x="10" y="4" width="20" height="5"/><rect x="13" y="2" width="14" height="2"/><rect x="16" y="0.5" width="3" height="2"/><rect x="30" y="4.5" width="9" height="3.5"/><rect x="39" y="5.5" width="7" height="1.6"/><rect x="42" y="3.8" width="1.4" height="2"/><path d="M20 9 L25 9 L26 15 L22 15 Z"/><path d="M13 9 L16.5 9 L15 14 L12 14 Z"/><rect x="32" y="8" width="2" height="3"/></svg><svg width="22" height="9" viewBox="0 0 22 9" style="margin:0 6px 0 2px;vertical-align:middle"><rect x="0" y="1" width="13" height="7" fill="#EDEDED"/><path d="M13 1 L17 1 Q22 4.5 17 8 L13 8 Z" fill="#EDEDED"/><rect x="2" y="1" width="1.5" height="7" fill="rgba(0,0,0,.35)"/></svg><span style="color:${col(f[1])}">${f[1].toUpperCase()}</span></div>`).join('');
+document.getElementById('mini').innerHTML=`<svg width="200" height="200" viewBox="64 20 120 120" style="display:block"><image href="arena.jpg" x="10" y="10" width="180" height="180" opacity=".55" preserveAspectRatio="none"/><rect x="10" y="10" width="180" height="180" fill="none" stroke="rgba(232,223,204,.45)" stroke-width="1" stroke-dasharray="3 3"/>${[[100,100],[55,55],[145,55],[55,145],[145,145]].map(([x,y],i)=>`<rect x="${x-3.5}" y="${y-3.5}" width="7" height="7" transform="rotate(45 ${x} ${y})" fill="rgba(15,13,12,.6)" stroke="#6fb3ff" stroke-width="1.2"/>`).join('')}<g transform="translate(107.5 70.5)" fill="#7BC043"><rect x="-1.4" y="-4" width="2.8" height="8"/><rect x="-4" y="-1.4" width="8" height="2.8"/></g><g transform="translate(124 80) rotate(-27)"><path d="M0 -6 L4.5 5 L0 2.5 L-4.5 5Z" fill="#EDEDED" stroke="#111" stroke-width=".6"/></g></svg>`;
+const LB=[["Vinay",13,5],["Rudransh",12,4],["Arya",11,6],["Smit",8,7],["Tan",7,6],["Aryan",6,8],["Anagh",4,9],["Abhyudeet",3,10]];
+document.getElementById('lbrows').innerHTML=LB.map((r,i)=>`<div style="display:grid;grid-template-columns:50px 1fr 90px 90px;align-items:center;height:52px;border-bottom:1px solid rgba(232,223,204,.08);${r[0]==='Rudransh'?'background:rgba(232,223,204,.08);box-shadow:inset 3px 0 #C4532E;':''}"><span style="font:600 16px 'Barlow Condensed';color:#8A8275;padding-left:10px">${i+1}</span><span style="font:700 22px 'Barlow Condensed';display:flex;align-items:center;gap:12px"><i style="width:12px;height:12px;background:${col(r[0])}"></i>${r[0]}${i===0?'<svg width="22" height="16" viewBox="0 0 30 17"><path d="M0 17 L0 5 L7 11 L15 0 L23 11 L30 5 L30 17Z" fill="#FFD23F"/></svg>':''}</span><span style="font:700 22px 'Barlow Condensed';text-align:right">${r[1]}</span><span style="font:700 22px 'Barlow Condensed';text-align:right;color:#cfc6b4">${r[2]}</span></div>`).join('');
+// results
+const R=[[1,"Arya",17,5,3940,"WINNER"],[2,"Rudransh",15,6,3620,"YOU"],[3,"Vinay",12,8,3110],[4,"Smit",9,6,2480],[5,"Tan",9,7,2515],[6,"Aryan",7,9,2050],[7,"Anagh",5,10,1720],[8,"Abhyudeet",4,11,1390]];
+document.getElementById('rows').innerHTML=R.map(r=>`<tr${r[5]==='YOU'?' class="you"':''}><td>0${r[0]}</td><td><span class="sw" style="background:${col(r[1])};${r[1]==='Rudransh'?'outline:1px solid #161412':''}"></span>${r[1]}${r[5]?`<span class="pill"${r[5]==='YOU'?' style="background:#161412"':''}>${r[5]}</span>`:''}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4].toLocaleString('en-US')}</td></tr>`).join('');
+document.getElementById('stats').innerHTML=[["Damage dealt","3,620"],["Accuracy","41%"],["Best streak","5"],["Pickups grabbed","9"],["Heal packs used","4"]].map(s=>`<div style="display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid rgba(22,20,18,.15)"><span style="font:500 16px 'Barlow Condensed';color:#4d473f">${s[0]}</span><span style="font:700 18px 'Barlow Condensed'">${s[1]}</span></div>`).join('');
+}
+// waiting room, player view
+(()=>{const el=document.getElementById('lobbyp');el.innerHTML=document.getElementById('lobby').innerHTML;el.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));
+el.querySelectorAll('div,span').forEach(e=>{if(e.children.length)return;const t=e.textContent.trim();if(t==='Lobby · you are the host')e.textContent='Lobby';if(t==='Host can edit')e.remove();if(t==='HOST · YOU'){e.textContent='HOST';e.style.color='#8A8275'}});
+const rows=[...el.querySelectorAll('span')].filter(e=>e.textContent.trim()==='READY');if(rows[1]){rows[1].textContent='YOU';rows[1].style.color='#C4532E'}
+el.querySelector('[data-go]').outerHTML='<div class="abs btn" style="left:1016px;top:790px;width:360px;height:58px;font-size:22px;background:transparent;border:2px solid rgba(232,223,204,.25);color:rgba(232,223,204,.45)">WAITING FOR HOST<i style="font-size:14px"></i></div>';})();
+// character select variants (host start / player waiting)
+(()=>{const src=document.getElementById('select');
+const mk=(id,btn)=>{const el=document.getElementById(id);el.innerHTML=src.innerHTML;el.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));const b=el.querySelector('[data-lock]');b.outerHTML=btn;};
+mk('selhost','<div class="btn" style="position:absolute;left:0;top:612px;width:412px;background:var(--or);border:0;height:70px;color:#E8DFCC">START GAME<i style="color:#E8DFCC;font-size:15px;letter-spacing:2px">→</i></div>');
+mk('selwait','<div class="btn" style="position:absolute;left:0;top:612px;width:412px;background:transparent;border:2px solid rgba(22,20,18,.35);height:70px;color:rgba(22,20,18,.5)">LOCKED IN<i style="color:rgba(22,20,18,.5);font-size:14px;letter-spacing:2px">WAITING FOR HOST</i></div>');})();
+// spawned = HUD clone + shield
+(()=>{const sp=document.getElementById('spawned');sp.innerHTML=document.getElementById('hud').innerHTML;
+sp.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));
+const ab=sp.querySelector('[title="Ricochet"]');if(ab)ab.parentElement.remove();
+sp.querySelectorAll('.hpbar b').forEach(b=>b.style.width='100%');
+sp.insertAdjacentHTML('beforeend',`<svg class="abs" style="inset:0;pointer-events:none" width="1440" height="900" viewBox="0 0 1440 900"><defs><filter id="sh"><feGaussianBlur stdDeviation="8"/></filter></defs><g transform="translate(720 450)"><circle r="46" fill="#9fd8ff" opacity=".35" filter="url(#sh)"/><circle r="22" fill="#9fd8ff" opacity=".45" filter="url(#sh)"/><circle r="32" fill="none" stroke="#9fd8ff" stroke-width="3" stroke-dasharray="7 5"/><circle r="19" fill="none" stroke="#CFEFFF" stroke-width="2.5"/></g></svg><div class="abs cap" style="left:0;right:0;top:500px;text-align:center;font-size:22px;letter-spacing:.2em;color:#9fd8ff;text-shadow:0 0 12px rgba(159,216,255,.8)">INVINCIBLE</div>`);})();
+</script>
+</body>
+</html>
