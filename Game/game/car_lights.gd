@@ -7,6 +7,7 @@ const HITS_TO_BREAK := 8
 const BEAM_LENGTH := 300.0
 const BEAM_SPREAD := deg_to_rad(20.0)   # half-angle of each cone
 const WARM := Color(1.0, 0.93, 0.75)
+const LAMP_HEIGHT := 0.7     # metres
 
 var lamps: Array = []       # Vector2 positions (world)
 var dir := Vector2.RIGHT
@@ -55,12 +56,13 @@ func _draw() -> void:
 	if _flicker > 0.0:
 		lit = randf() < 0.45   # stutter on and off while breaking
 	for p in lamps:
+		var lamp: Vector2 = p + Vector2(0, View.lift_m(LAMP_HEIGHT))   # 2.5D: the lamp sits up on the car
 		if lit:
 			_beam(p)
-			draw_circle(p, 16.0, Color(WARM, 0.35))
-			draw_circle(p, 7.0, Color(1, 1, 1, 0.95))
+			draw_circle(lamp, 16.0, Color(WARM, 0.35))
+			draw_circle(lamp, 7.0, Color(1, 1, 1, 0.95))
 		else:
-			draw_circle(p, 4.0, Color(0.35, 0.3, 0.25, 0.4))
+			draw_circle(lamp, 4.0, Color(0.35, 0.3, 0.25, 0.4))
 	for s in _sparks:
 		draw_circle(s[0], 2.0, Color(1.0, 0.8, 0.4, s[2] * 2.0))
 

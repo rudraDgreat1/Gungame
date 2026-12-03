@@ -258,7 +258,8 @@ func _process(delta: float) -> void:
 
 
 ## Two 60 px squares like 05_hud.png: ability colour frame, its icon, and a
-## bar that drains over its 20 s. Empty slots are faint outlines.
+## bar that drains over its time (full when abilities last until death).
+## Empty slots are faint outlines.
 func _draw_slots() -> void:
 	var list: Array = match_node.held.get(Net.my_id(), [])
 	for i in Abilities.MAX_HELD:
@@ -269,16 +270,18 @@ func _draw_slots() -> void:
 		var a: int = list[i].a
 		var t: float = list[i].t
 		var col := Abilities.color(a)
-		if t < 3.0 and int(t * 6.0) % 2 == 0:
+		var timed := Abilities.HOLD_TIME > 0.0
+		if timed and t < 3.0 and int(t * 6.0) % 2 == 0:
 			col.a = 0.45
 		_slots.draw_rect(r, Color(0.06, 0.05, 0.05, 0.85))
-		var frac := clampf(t / Abilities.HOLD_TIME, 0.0, 1.0)
+		var frac := clampf(t / Abilities.HOLD_TIME, 0.0, 1.0) if timed else 1.0
 		_slots.draw_rect(Rect2(r.position.x, r.end.y - 60 * frac, 60, 60 * frac), Color(col, 0.16))
 		_slots.draw_texture_rect(Abilities.icon(a), r.grow(-8), false, Color(1, 1, 1, col.a))
 		_slots.draw_rect(r, col, false, 3.0)
-		var f := UI.font("bold")
-		var s := str(ceili(t))
-		_slots.draw_string(f, r.position + Vector2(4, 72 - 58), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(UI.INK, 0.8))
+		if timed:
+			var f := UI.font("bold")
+			var s := str(ceili(t))
+			_slots.draw_string(f, r.position + Vector2(4, 72 - 58), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(UI.INK, 0.8))
 
 
 func _draw_cross() -> void:

@@ -2,7 +2,7 @@
 extends Node2D
 
 const MapData := preload("res://data/alley_map.gd")
-const MAP_TEX := "res://assets/map/alley_arena.jpg"
+const TiltMap := preload("res://data/tilt_map.gd")
 
 var players := {}          # peer id -> Player
 var me: Player
@@ -11,10 +11,12 @@ var hud: Hud
 var bullets: Node2D
 var car_lights: Array[CarLights] = []
 var car_broken: Array[Sprite2D] = []   # damaged version of each car, shown once it breaks
+var car_prop: Array = []               # car index -> [intact overlay, wreck overlay]
 var car_hits := {}         # host: car index -> hits taken
 var fx_layer: Node2D       # ability leftovers: fire, vortexes, blasts, zaps
 var pickups := {}          # spot index -> Pickup (everyone)
 var held := {}             # id -> [{a: ability, t: seconds left}] (everyone; host decides)
+var scores := {}           # id -> [kills, deaths] (everyone; for the Tab leaderboard)
 
 # host-only pickup clock
 var _wave_in := Abilities.FIRST_WAVE
@@ -41,7 +43,9 @@ func _ready() -> void:
 	add_child(bullets)
 	var holder := Node2D.new()
 	holder.name = "Players"
+	holder.y_sort_enabled = true   # players and tall props drawn back to front
 	add_child(holder)
+	_build_props(holder)
 	var ids := Game.sorted_ids()
 	for i in ids.size():
 		var id: int = ids[i]
@@ -56,14 +60,15 @@ func _ready() -> void:
 		shield[id] = false
 		dead[id] = false
 		held[id] = []
+		scores[id] = [0, 0]
 
 	camera = Camera2D.new()
 	var z := 1440.0 / Tuning.VIEW_WIDTH
-	camera.zoom = Vector2(z, z)
+	camera.zoom = Vector2(z, z * View.K)   # tilted view: the ground is squashed
 	# Never show past the edge of the arena: near an edge the camera stops
 	# and you move off-centre instead.
 	camera.limit_left = 0
-	camera.limit_top = 0
+	camera.limit_top = -int(TiltMap.TOP_PX * TiltMap.PX / View.K)   # tops of the props on the far edge
 	camera.limit_right = int(Tuning.ARENA)
 	camera.limit_bottom = int(Tuning.ARENA)
 	add_child(camera)
@@ -81,17 +86,15 @@ func _ready() -> void:
 
 
 func _build_arena() -> void:
-	var tex: Texture2D = load(MAP_TEX)
-	var s := Tuning.ARENA / tex.get_width()
+	# The map, pre-rendered from the tilted camera. Its rows are squashed
+	# ground, so it is stretched back by 1/K and the camera squashes it again.
 	var sp := Sprite2D.new()
-	sp.texture = tex
+	sp.texture = load(TiltMap.BG)
 	sp.centered = false
-	sp.scale = Vector2(s, s)
+	sp.scale = Vector2(TiltMap.PX, TiltMap.PX / View.K)
+	sp.position = Vector2(0, -TiltMap.TOP_PX * TiltMap.PX / View.K)
 	sp.z_index = -10
 	add_child(sp)
-	var shadows := Shadows.new()
-	shadows.setup(MapData.WALLS, MapData.HEIGHTS)
-	add_child(shadows)
 	# One body per obstacle, so a bullet knows which car it hit.
 	var car_of_wall := {}
 	for c in MapData.CARS.size():
@@ -109,20 +112,48 @@ func _build_arena() -> void:
 		cp.polygon = PackedVector2Array(MapData.WALLS[i])
 		body.add_child(cp)
 		walls.add_child(body)
-	for c in MapData.CARS:
+	for c in MapData.CARS.size():
+		var w: Dictionary = TiltMap.WRECKS[c]
 		var wreck := Sprite2D.new()
-		wreck.texture = load("res://assets/map/cars_broken/%s.png" % c.name)
+		wreck.texture = load(w.patch)
 		wreck.centered = false
-		wreck.position = c.broken_at
-		wreck.scale = Vector2(s, s)
+		wreck.position = w.at
+		wreck.scale = Vector2(TiltMap.PX, TiltMap.PX / View.K)
 		wreck.z_index = -9
 		wreck.visible = false
 		add_child(wreck)
 		car_broken.append(wreck)
 		var cl := CarLights.new()
-		cl.setup(c)
+		cl.setup(MapData.CARS[c])
 		add_child(cl)
 		car_lights.append(cl)
+
+
+## Tall props cut out of the map render: drawn again over a player who walks
+## behind them. Each is sorted by its front edge on the ground.
+func _build_props(holder: Node2D) -> void:
+	var intact := {}
+	for pr in TiltMap.PROPS:
+		var spr := _prop_sprite(pr.tex, pr.at, pr.front)
+		holder.add_child(spr)
+		intact[pr.wall] = spr
+	for c in MapData.CARS.size():
+		var w: Dictionary = TiltMap.WRECKS[c]
+		var wp := _prop_sprite(w.prop, w.prop_at, w.front)
+		wp.visible = false
+		holder.add_child(wp)
+		car_prop.append([intact.get(MapData.CARS[c].wall), wp])
+
+
+func _prop_sprite(path: String, at: Vector2, front: float) -> Sprite2D:
+	var spr := Sprite2D.new()
+	spr.texture = load(path)
+	spr.centered = false
+	spr.scale = Vector2(TiltMap.PX, TiltMap.PX / View.K)
+	spr.position = Vector2(at.x, front)
+	spr.offset = Vector2(0, (at.y - front) / spr.scale.y)
+	spr.z_index = 5
+	return spr
 
 
 func _process(delta: float) -> void:
@@ -367,6 +398,14 @@ func _kill(victim: int, killer: int) -> void:
 		stats[killer].streak += 1
 		stats[killer].best_streak = max(stats[killer].best_streak, stats[killer].streak)
 	_died.rpc(victim, killer, _leader())
+	var ids := PackedInt32Array()
+	var ks := PackedInt32Array()
+	var ds := PackedInt32Array()
+	for id in stats:
+		ids.append(id)
+		ks.append(stats[id].kills)
+		ds.append(stats[id].deaths)
+	_scores_sync.rpc(ids, ks, ds)
 	held[victim] = []
 	_held_sync.rpc(victim, PackedInt32Array(), PackedFloat32Array())
 	get_tree().create_timer(Tuning.RESPAWN_TIME).timeout.connect(_respawn_host.bind(victim))
@@ -438,6 +477,10 @@ func _swap_to_wreck(car: int) -> void:
 		return
 	var w := car_broken[car]
 	w.visible = true
+	if car < car_prop.size():
+		if car_prop[car][0]:
+			car_prop[car][0].visible = false
+		car_prop[car][1].visible = true
 	w.modulate = Color(2.2, 2.2, 2.2, 0.0)
 	var t := create_tween()
 	t.tween_property(w, "modulate", Color(2.2, 2.2, 2.2, 1.0), 0.08)
@@ -473,23 +516,24 @@ func _shield_changed(id: int, on: bool) -> void:
 # ---------------------------------------------------------------- abilities
 
 func _host_pickups(delta: float) -> void:
-	if _wave_left > 0.0:
+	# anyone standing on a pickup takes it
+	for spot in pickups.keys():
+		var pk: Pickup = pickups[spot]
+		for id in players:
+			var p: Player = players[id]
+			if not dead.get(id, true) and p.position.distance_to(pk.position) <= Tuning.RADIUS + Abilities.PICKUP_RADIUS:
+				_give(id, pk.ability)
+				_pickup_taken.rpc(spot, id)
+				break
+	# optional lifetime (PICKUP_LIFE 0 = they stay until taken or replaced)
+	if Abilities.PICKUP_LIFE > 0.0 and _wave_left > 0.0:
 		_wave_left -= delta
-		# anyone standing on a pickup takes it
-		for spot in pickups.keys():
-			var pk: Pickup = pickups[spot]
-			for id in players:
-				var p: Player = players[id]
-				if not dead.get(id, true) and p.position.distance_to(pk.position) <= Tuning.RADIUS + Abilities.PICKUP_RADIUS:
-					_give(id, pk.ability)
-					_pickup_taken.rpc(spot, id)
-					break
 		if _wave_left <= 0.0:
 			_pickups_clear.rpc()
-		return
+	# every WAVE_EVERY s a new wave replaces whatever is still lying around
 	_wave_in -= delta
 	if _wave_in <= 0.0:
-		_wave_in = Abilities.WAVE_EVERY - Abilities.PICKUP_LIFE
+		_wave_in = Abilities.WAVE_EVERY
 		_wave_left = Abilities.PICKUP_LIFE
 		var pool := range(Abilities.LIST.size())
 		pool.shuffle()
@@ -521,6 +565,8 @@ func _send_held(id: int) -> void:
 
 
 func _tick_held(delta: float) -> void:
+	if Abilities.HOLD_TIME <= 0.0:
+		return   # abilities never run out (cleared on death)
 	for id in held:
 		var changed := false
 		for h in held[id]:
@@ -585,6 +631,27 @@ func _area_fx(kind: String, pos: Vector2, owner: int, radius: float, end: Vector
 		"fire": Sfx.play_at("fire", pos)
 		"vortex": Sfx.play_at("vortex", pos)
 		"zap": Sfx.play_at("zap", pos)
+
+
+@rpc("authority", "call_local", "reliable")
+func _scores_sync(ids: PackedInt32Array, ks: PackedInt32Array, ds: PackedInt32Array) -> void:
+	for i in ids.size():
+		scores[ids[i]] = [ks[i], ds[i]]
+
+
+## Leaderboard rows: most kills first, then fewest deaths.
+func board_rows() -> Array:
+	var rows := []
+	for id in scores:
+		if not players.has(id):
+			continue
+		rows.append({"id": id, "kills": scores[id][0], "deaths": scores[id][1],
+			"name": players[id].display_name, "color": players[id].color, "leader": players[id].is_leader})
+	rows.sort_custom(func(a, b):
+		if a.kills != b.kills:
+			return a.kills > b.kills
+		return a.deaths < b.deaths)
+	return rows
 
 
 @rpc("authority", "call_local", "reliable")

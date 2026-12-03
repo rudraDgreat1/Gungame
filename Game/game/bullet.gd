@@ -306,6 +306,9 @@ func _draw() -> void:
 		cols.append(Color(color, f * a))
 		glow.append(Color(color, f * 0.35 * a))
 	var pts := PackedVector2Array(_points)
+	# 2.5D: a faint streak on the ground under the bullet, the bullet itself at gun height
+	draw_polyline(pts, Color(0, 0, 0, 0.18 * a), _width + 1.0, true)
+	draw_set_transform(Vector2(0, -View.GUN_LIFT), 0.0, Vector2.ONE)
 	draw_polyline_colors(pts, glow, _width + 4.0, true)
 	draw_polyline_colors(pts, cols, _width, true)
 	if not dead:
@@ -316,3 +319,4 @@ func _draw() -> void:
 			draw_circle(_points[-1], _width + 2.5, Color(A.color(A.FROST), 0.45))
 		if _has(A.INCENDIARY):
 			draw_circle(_points[-1], _width + 2.5, Color(A.color(A.INCENDIARY), 0.45))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

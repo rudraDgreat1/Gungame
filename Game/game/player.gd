@@ -37,10 +37,15 @@ var can_act := false      # false until the match starts
 var aim_at = null         # tests only: aim here instead of at the mouse
 var pull := Vector2.ZERO  # Gravity Well pull this frame (px/s)
 
-# top-down model (assets/chars/top/<name>.png: 8 walk frames + 1 idle, rendered
-# from Design/Characters/gungame_characters.blend, facing up)
+# Tilted model (assets/chars/tilt/<name>.png), rendered from
+# Design/Characters/gungame_characters.blend with the game's tilted camera:
+# 16 rows = aim directions (row 0 faces east, then clockwise), 9 columns =
+# 8 walk frames + 1 idle. Each frame is 160 x 160; the feet are at ANCHOR.
 const FRAME := 160
-const MODEL_SCALE := 1.1
+const DIRS := 16
+const ANCHOR := Vector2(80.0, 122.8)
+const MODEL_SCALE := 0.92
+const HEAD := 80.0          # screen px from the feet to above the head
 var sheet: Texture2D
 var _anim := 0.0
 var _move_speed := 0.0
@@ -61,7 +66,7 @@ func setup(id: int, idx: int, start: Vector2, m: Node) -> void:
 	_target_pos = start
 	match_node = m
 	_last_pos = start
-	var path := "res://assets/chars/top/%s.png" % display_name.to_lower()
+	var path := "res://assets/chars/tilt/%s.png" % display_name.to_lower()
 	if ResourceLoader.exists(path):
 		sheet = load(path)
 	set_multiplayer_authority(id)
@@ -104,7 +109,8 @@ func _local_update(delta: float) -> void:
 		pull = Vector2.ZERO
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	var target: Vector2 = get_global_mouse_position() if aim_at == null else aim_at
+	# The cursor points at gun height, not at the ground (see View.GUN_LIFT).
+	var target: Vector2 = get_global_mouse_position() + Vector2(0, View.GUN_LIFT) if aim_at == null else aim_at
 	aim = (target - global_position).angle()
 
 	# timers
@@ -313,19 +319,20 @@ func _draw_body(o: Vector2) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## The character model: a ring in the player's colour (like the neon ring in
-## the renders), then the rendered sprite turned to face the aim.
+## The character model: a ring in the player's colour on the ground (like the
+## neon ring in the renders), then the pre-rendered frame for the aim direction,
+## standing up out of the squashed ground.
 func _draw_model(o: Vector2) -> void:
 	draw_circle(o, 23.0, Color(color, 0.16))
 	draw_arc(o, 23.0, 0, TAU, 48, Color(color, 0.95), 3.0, true)
 	var moving := _move_speed > 30.0
-	var idx := (int(_anim * 8.0) % 8) if moving else 8
-	draw_set_transform(o, aim + PI / 2.0, Vector2(MODEL_SCALE, MODEL_SCALE))
-	var h := FRAME / 2.0
-	draw_texture_rect_region(sheet, Rect2(-h, -h, FRAME, FRAME), Rect2(idx * FRAME, 0, FRAME, FRAME))
+	var col := (int(_anim * 8.0) % 8) if moving else 8
+	var row := posmod(roundi(aim / (TAU / DIRS)), DIRS)
+	draw_set_transform(o, 0.0, View.UPRIGHT * MODEL_SCALE)
+	var tint := Color(1, 1, 1).lerp(Color(3, 3, 3), flash)
+	draw_texture_rect_region(sheet, Rect2(-ANCHOR, Vector2(FRAME, FRAME)),
+		Rect2(col * FRAME, row * FRAME, FRAME, FRAME), tint)
 	draw_set_transform(o, 0.0, Vector2.ONE)
-	if flash > 0.0:
-		draw_circle(o, 19.0, Color(1, 1, 1, flash * 0.6))
 
 
 ## Fallback if a model sheet is missing: the coloured disc from the mockup.
@@ -351,15 +358,20 @@ func _dashed_ring(r: float, c: Color) -> void:
 
 
 func _draw_tag() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, View.UPRIGHT)
+	var top := -HEAD
 	var f := UI.font("bold")
 	var txt := display_name.to_upper()
 	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + txt.length() * 1.5
-	draw_string(f, Vector2(-w / 2, -44), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
+	draw_string(f, Vector2(-w / 2 + 1, top - 9), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0, 0, 0, 0.6))
+	draw_string(f, Vector2(-w / 2, top - 10), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
 	# small health bar under the name
 	var frac := float(hp) / Tuning.MAX_HP
-	draw_rect(Rect2(-16, -38, 32, 3), Color(0, 0, 0, 0.5))
-	draw_rect(Rect2(-16, -38, 32 * frac, 3), color)
+	draw_rect(Rect2(-16, top - 4, 32, 3), Color(0, 0, 0, 0.5))
+	draw_rect(Rect2(-16, top - 4, 32 * frac, 3), color)
 	if is_leader:
-		var crown := PackedVector2Array([Vector2(-15, -68), Vector2(-15, -80), Vector2(-8, -74), Vector2(0, -85),
-			Vector2(8, -74), Vector2(15, -80), Vector2(15, -68)])
+		var c := Vector2(0, top - 28)
+		var crown := PackedVector2Array([c + Vector2(-15, 0), c + Vector2(-15, -12), c + Vector2(-8, -6), c + Vector2(0, -17),
+			c + Vector2(8, -6), c + Vector2(15, -12), c + Vector2(15, 0)])
 		draw_colored_polygon(crown, Color("#FFD23F"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

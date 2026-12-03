@@ -28,10 +28,11 @@ const LIST := [
 # Pickups
 const SPOTS := [Vector2(960, 960), Vector2(480, 480), Vector2(1380, 530), Vector2(480, 1440), Vector2(1450, 1490)]
 const FIRST_WAVE := 10.0       # seconds after GO
-const WAVE_EVERY := 20.0       # a wave appears every 20 s ...
-const PICKUP_LIFE := 5.0       # ... and stays 5 s
+const WAVE_EVERY := 20.0       # a new wave appears every 20 s ...
+const PICKUP_LIFE := 0.0       # ... and each pickup stays until someone takes it or the
+                               # next wave replaces it (set > 0 to make them vanish after that many s)
 const PICKUP_RADIUS := 26.0
-const HOLD_TIME := 20.0        # each ability lasts 20 s
+const HOLD_TIME := 20.0        # each ability lasts 20 s (0 = keep it until you die)
 const MAX_HELD := 2
 
 # Effect numbers (starting points, tune by playtesting)

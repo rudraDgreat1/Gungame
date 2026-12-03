@@ -19,6 +19,9 @@ The first time you host, Windows asks to let Godot through the firewall: click A
 - `game/player.gd`, `game/bullet.gd`, `game/hud.gd`, `scenes/match.gd`: the match
 - `scenes/*.gd`: the screens (menu, join, waiting room, character select, results)
 - `data/alley_map.gd`: wall shapes and spawn points, generated from `alley_arena.blend`
+- `game/view.gd`: the tilted 2.5D camera (42 degrees). The game logic is still flat; only the picture is tilted
+- `data/tilt_map.gd`, `assets/map/tilt/`: the map and its tall props rendered from the tilted camera
+- `assets/chars/tilt/`: character sheets, 16 aim directions x (8 walk frames + idle)
 - `tests/autotest.gd`: automatic two-copy test used during development
 
 ## Credits

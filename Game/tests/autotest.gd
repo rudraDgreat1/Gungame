@@ -23,6 +23,9 @@ func _process(delta: float) -> void:
 	if role == "lights":
 		_lights(sname, scene)
 		return
+	if role == "tilt":
+		_tilt(sname, scene)
+		return
 	if role == "shots":
 		_shots(sname, scene)
 		return
@@ -233,7 +236,42 @@ func _lights(sname: String, scene: Node) -> void:
 		scene.me.position = Vector2(1880, 1880)
 		t = 0.0; _li = 7
 	elif _li == 7 and t > 0.5:
-		_save(scene, "corner_edge"); get_tree().quit(0)
+		_save(scene, "corner_edge"); Input.action_press("scores"); t = 0.0; _li = 8
+	elif _li == 8 and t > 0.3:
+		_save(scene, "board"); get_tree().quit(0)
+
+
+# ---- role "tilt": solo match, screenshots of the 2.5D view (behind / in front of a tall prop, firing)
+var _tl := 0
+var _box := Rect2()
+func _tilt(sname: String, scene: Node) -> void:
+	if _tl == 0 and sname == "Menu" and t > 0.5:
+		Game.host_lobby(); _tl = 1
+	elif _tl == 1 and sname == "Lobby":
+		Game.open_character_select(); _tl = 2
+	elif _tl == 2 and sname == "Select" and t > 1.5:
+		Game.pick_character(3); Game.lock_in(); Game.start_match(); _tl = 3
+	elif _tl == 3 and sname == "Match" and scene.running:
+		var best := 0
+		for i in scene.MapData.HEIGHTS.size():
+			var r := Rect2(scene.MapData.WALLS[i][0], Vector2.ZERO)
+			for v in scene.MapData.WALLS[i]:
+				r = r.expand(v)
+			if scene.MapData.HEIGHTS[i] >= scene.MapData.HEIGHTS[best] and r.size.x > 150 and r.position.y > 300:
+				best = i; _box = r
+		scene.me.position = Vector2(_box.get_center().x, _box.position.y - 26)
+		scene.me.aim_at = scene.me.position + Vector2(-200, -60)
+		t = 0.0; _tl = 4
+	elif _tl == 4 and t > 0.6:
+		say("me vis=%s alive=%s sheet=%s pos=%s cam=%s" % [scene.me.visible, scene.me.alive, scene.me.sheet, scene.me.position, scene.camera.get_screen_center_position()])
+		_save(scene, "tilt_behind")
+		scene.me.position = Vector2(_box.get_center().x, _box.end.y + 30)
+		scene.me.aim_at = scene.me.position + Vector2(300, 120)
+		t = 0.0; _tl = 5
+	elif _tl == 5 and t > 0.6:
+		_save(scene, "tilt_front"); Input.action_press("fire"); t = 0.0; _tl = 6
+	elif _tl == 6 and t > 0.25:
+		_save(scene, "tilt_firing"); Input.action_release("fire"); get_tree().quit(0)
 
 
 func _save(_scene: Node, n: String) -> void:
