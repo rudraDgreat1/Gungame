@@ -40,9 +40,16 @@ func _ready() -> void:
 	var host_btn := UI.button("HOST LOBBY", "01", "pri", Vector2(420, 72))
 	var join_btn := UI.button("JOIN LOBBY", "02", "out")
 	var how_btn := UI.button("HOW TO PLAY", "03")
-	var set_btn := UI.button("SETTINGS", "04")
-	for b in [host_btn, join_btn, how_btn, set_btn]:
+	# last row: Settings and Quit side by side
+	var set_btn := UI.button("SETTINGS", "04", "plain", Vector2(204, 64))
+	var quit_btn := UI.button("QUIT", "05", "plain", Vector2(204, 64))
+	var last := HBoxContainer.new()
+	last.add_theme_constant_override("separation", 12)
+	last.add_child(set_btn)
+	last.add_child(quit_btn)
+	for b in [host_btn, join_btn, how_btn, last]:
 		col.add_child(b)
+	quit_btn.pressed.connect(func(): get_tree().quit())
 	host_btn.pressed.connect(_on_host)
 	join_btn.pressed.connect(func(): Game.goto(Game.JOIN))
 	how_btn.pressed.connect(_show_how_to_play)
@@ -96,7 +103,7 @@ func _make_overlay(title: String) -> Control:
 func _show_how_to_play() -> void:
 	var p := _make_overlay("HOW TO PLAY")
 	var t := UI.label(
-		"WASD        move\nMouse       aim\nLeft click  fire (hold)\nR           reload\nSpace/Shift dash\nTab         scores\n\n" +
+		"WASD        move\nMouse       aim\nLeft click  fire (hold)\nR           reload\nSpace/Shift dash\nTab         scores\nEsc         menu / quit\n\n" +
 		"Free for all. Most kills when the\ntimer runs out wins. Walk off an edge\nto come back on the other side (-10 HP).",
 		"typ", 18, Color(UI.INK, 0.85))
 	UI.place(p, t, Vector2(48, 110))
@@ -104,16 +111,7 @@ func _show_how_to_play() -> void:
 
 func _show_settings() -> void:
 	var p := _make_overlay("SETTINGS")
-	var fs := UI.button("FULLSCREEN", "ON" if _is_fullscreen() else "OFF", "out", Vector2(504, 64))
-	UI.place(p, fs, Vector2(48, 130))
-	fs.pressed.connect(func():
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if _is_fullscreen()
-			else DisplayServer.WINDOW_MODE_FULLSCREEN)
-		_show_settings())
-
-
-func _is_fullscreen() -> bool:
-	return DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	Prefs.build_rows(p, Vector2(48, 116), _show_settings)
 
 
 func _unhandled_input(event: InputEvent) -> void:

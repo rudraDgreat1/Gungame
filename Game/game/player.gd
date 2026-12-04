@@ -27,7 +27,9 @@ var ammo := Tuning.MAG
 var reserve := Tuning.RESERVE
 var reload_left := 0.0
 var fire_cooldown := 0.0
-var has_dash := true
+var dashes := Tuning.DASH_MAX   # dash charges left
+var has_dash: bool:
+	get: return dashes > 0
 var dash_left := 0.0
 var dash_vel := Vector2.ZERO
 var dash_refill := 0.0
@@ -36,16 +38,18 @@ var shield_left := 0.0
 var can_act := false      # false until the match starts
 var aim_at = null         # tests only: aim here instead of at the mouse
 var pull := Vector2.ZERO  # Gravity Well pull this frame (px/s)
+var vel := Vector2.ZERO   # measured velocity (every peer), for aim assist leading
+var muzzle_flash := 0.0   # 1 right after a shot, fades fast
 
 # Tilted model (assets/chars/tilt/<name>.png), rendered from
 # Design/Characters/gungame_characters.blend with the game's tilted camera:
 # 16 rows = aim directions (row 0 faces east, then clockwise), 9 columns =
-# 8 walk frames + 1 idle. Each frame is 160 x 160; the feet are at ANCHOR.
-const FRAME := 160
+# 8 walk frames + 1 idle. Each frame is 192 x 192; the feet are at ANCHOR.
+const FRAME := 192
 const DIRS := 16
-const ANCHOR := Vector2(80.0, 122.8)
-const MODEL_SCALE := 0.92
-const HEAD := 80.0          # screen px from the feet to above the head
+const ANCHOR := Vector2(96.0, 143.2)
+const MODEL_SCALE := 0.767
+const HEAD := 98.0          # screen px from the feet to above the head
 var sheet: Texture2D
 var _anim := 0.0
 var _move_speed := 0.0
@@ -87,9 +91,12 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	flash = max(0.0, flash - delta * 6.0)
+	muzzle_flash = max(0.0, muzzle_flash - delta * 14.0)
 	slow_left = max(0.0, slow_left - delta)
 	# walk animation speed follows how fast we really move (works for remote players too)
 	var moved := position.distance_to(_last_pos)
+	if moved < 100.0 and delta > 0.0:
+		vel = vel.lerp((position - _last_pos) / delta, clampf(delta * 15.0, 0.0, 1.0))
 	_last_pos = position
 	if moved < 100.0 and delta > 0.0:
 		_move_speed = lerpf(_move_speed, moved / delta, clampf(delta * 12.0, 0.0, 1.0))
@@ -104,7 +111,7 @@ func _physics_process(delta: float) -> void:
 # ------------------------------------------------------------------ local
 
 func _local_update(delta: float) -> void:
-	if not alive or not can_act or Game.phase != "match":
+	if not alive or not can_act or Game.phase != "match" or (match_node.hud and match_node.hud.blocks_input()):
 		velocity = Vector2.ZERO
 		pull = Vector2.ZERO
 		return
@@ -125,18 +132,20 @@ func _local_update(delta: float) -> void:
 			var take: int = min(Tuning.MAG - ammo, reserve)
 			ammo += take
 			reserve -= take
-	if not has_dash and Tuning.DASH_REFILL_TIME > 0.0:
+	if dashes < Tuning.DASH_MAX and Tuning.DASH_REFILL_TIME > 0.0:
 		dash_refill -= delta
 		if dash_refill <= 0.0:
-			has_dash = true
+			dashes += 1
+			dash_refill = Tuning.DASH_REFILL_TIME
 
 	# dash: the way you're moving, or the way you face if standing still
 	if Input.is_action_just_pressed("dash") and has_dash and dash_left <= 0.0:
 		var dir := input.normalized() if input.length() > 0.1 else Vector2.RIGHT.rotated(aim)
 		dash_vel = dir * (Tuning.DASH_DISTANCE / Tuning.DASH_TIME)
 		dash_left = Tuning.DASH_TIME
-		has_dash = false
-		dash_refill = Tuning.DASH_REFILL_TIME
+		if dashes == Tuning.DASH_MAX:
+			dash_refill = Tuning.DASH_REFILL_TIME
+		dashes -= 1
 		Sfx.play("dash")
 
 	if dash_left > 0.0:
@@ -186,7 +195,6 @@ func _fire() -> void:
 		shield_left = 0.0
 		_set_shield(false)
 	var spread := lerpf(Tuning.SPREAD_STILL, Tuning.SPREAD_MOVING, move_blend)
-	var angle := aim + deg_to_rad(randf_range(-spread, spread) * 0.5)
 	var origin := global_position + Vector2.RIGHT.rotated(aim) * Tuning.MUZZLE
 	# Gun poking into a wall: fire from just in front of the wall instead, so
 	# bullets can't start on the far side of it.
@@ -195,9 +203,38 @@ func _fire() -> void:
 	if not hit.is_empty():
 		origin = global_position + (hit.position - global_position) * 0.9
 	origin = origin.clamp(Vector2(1, 1), Vector2(ARENA - 1, ARENA - 1))
+	var angle := _assisted_aim(origin) + deg_to_rad(randf_range(-spread, spread) * 0.5)
 	match_node.fire(peer_id, origin, angle, mask)
+	match_node.add_shake(2.0)
 	if ammo == 0:
 		start_reload()
+
+
+## Aim assist: if an enemy we can see is within AIM_ASSIST_DEG of where we
+## aim, shoot at where they will be when the bullet arrives.
+func _assisted_aim(origin: Vector2) -> float:
+	if Tuning.AIM_ASSIST_DEG <= 0.0:
+		return aim
+	var best := aim
+	var best_diff := deg_to_rad(Tuning.AIM_ASSIST_DEG)
+	var space := get_world_2d().direct_space_state
+	for p in match_node.players.values():
+		if p == self or not p.alive:
+			continue
+		var dist := origin.distance_to(p.position)
+		if dist > Tuning.RANGE:
+			continue
+		var lead: Vector2 = p.position + p.vel * (dist / Tuning.BULLET_SPEED)
+		var a := (lead - origin).angle()
+		var diff := absf(angle_difference(aim, a))
+		if diff > best_diff:
+			continue
+		var q := PhysicsRayQueryParameters2D.create(origin, p.position, 1)
+		if not space.intersect_ray(q).is_empty():
+			continue   # behind a wall: no help
+		best = a
+		best_diff = diff
+	return best
 
 
 func _set_shield(on: bool) -> void:
@@ -247,15 +284,24 @@ func reset_for_spawn(pos: Vector2) -> void:
 	ammo = Tuning.MAG
 	reserve = Tuning.RESERVE
 	reload_left = 0.0
-	has_dash = true
+	dashes = Tuning.DASH_MAX
 	dash_left = 0.0
 	shield_left = Tuning.SPAWN_SHIELD
 	shielded = true
 	slow_left = 0.0
 
 
+## Owner: we got a kill. Dash back, plus a spare magazine.
 func refill_dash() -> void:
-	has_dash = true
+	dashes = mini(Tuning.DASH_MAX, dashes + 1)
+	reserve = mini(Tuning.RESERVE, reserve + Tuning.KILL_AMMO)
+
+
+## Heal pack: full magazine and full reserve.
+func refill_ammo() -> void:
+	ammo = Tuning.MAG
+	reserve = Tuning.RESERVE
+	reload_left = 0.0
 
 
 func spread_now() -> float:
@@ -314,6 +360,8 @@ func _draw_body(o: Vector2) -> void:
 		for i in 6:
 			var a := TAU * i / 6.0 + 0.3
 			draw_line(Vector2.RIGHT.rotated(a) * 21.0, Vector2.RIGHT.rotated(a) * 29.0, ice, 2.5, true)
+	if muzzle_flash > 0.0:
+		_draw_muzzle_flash(o)
 	if not is_local:
 		_draw_tag()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -333,6 +381,19 @@ func _draw_model(o: Vector2) -> void:
 	draw_texture_rect_region(sheet, Rect2(-ANCHOR, Vector2(FRAME, FRAME)),
 		Rect2(col * FRAME, row * FRAME, FRAME, FRAME), tint)
 	draw_set_transform(o, 0.0, Vector2.ONE)
+
+
+## A short burst of light at the gun tip, and a warm glow on the ground around it.
+func _draw_muzzle_flash(o: Vector2) -> void:
+	var f := muzzle_flash
+	var tip := o + Vector2.RIGHT.rotated(aim) * Tuning.MUZZLE
+	draw_circle(tip, 70.0 * f, Color(1.0, 0.75, 0.35, 0.10 * f))       # light on the ground
+	draw_circle(tip, 36.0 * f, Color(1.0, 0.8, 0.45, 0.12 * f))
+	var up := tip + Vector2(0, -View.GUN_LIFT)
+	draw_set_transform(up, 0.0, View.UPRIGHT)
+	draw_circle(Vector2.ZERO, 11.0 * f + 3.0, Color(1.0, 0.85, 0.5, 0.55 * f))
+	draw_circle(Vector2.ZERO, 5.0 * f + 2.0, Color(1, 1, 0.9, 0.95 * f))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Fallback if a model sheet is missing: the coloured disc from the mockup.

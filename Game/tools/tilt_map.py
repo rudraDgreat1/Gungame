@@ -4,8 +4,9 @@
 import bpy, math, sys, json, os, time
 from mathutils import Vector
 OUT='/tmp/tilt'; os.makedirs(OUT, exist_ok=True)
-PITCH=math.radians(42.0); K=math.cos(PITCH); H=math.sin(PITCH)
-PXM=40.0; HALF=30.0; TOP=4.0*H
+import os as _o
+PITCH_DEG=float(_o.environ.get('PITCH','55')); PITCH=math.radians(PITCH_DEG); K=math.cos(PITCH); H=math.sin(PITCH)
+PXM=float(_o.environ.get('PXM','48')); HALF=30.0; TOP=4.0*H
 which=sys.argv[1:] or ['bg','bg_broken','alpha','alpha_broken']
 bpy.ops.wm.open_mainfile(filepath='/tmp/broken/alley_arena_cars.blend')
 sc=bpy.context.scene; r=sc.render
@@ -14,7 +15,7 @@ up=Vector((0,K,H)); d=60.0
 cam.location=Vector((0,-d*H,d*K))+up*(TOP/2); cam.rotation_euler=(PITCH,0,0)
 cam.data.type='ORTHO'; cam.data.ortho_scale=2*HALF; cam.data.clip_end=500
 r.resolution_x=int(2*HALF*PXM); r.resolution_y=int(round((2*HALF*K+TOP)*PXM)); r.resolution_percentage=100
-json.dump({'pitch':42.0,'K':K,'H':H,'pxm':PXM,'top_px':TOP*PXM,'w':r.resolution_x,'h':r.resolution_y},open(OUT+'/meta.json','w'))
+json.dump({'pitch':PITCH_DEG,'K':K,'H':H,'pxm':PXM,'top_px':TOP*PXM,'w':r.resolution_x,'h':r.resolution_y},open(OUT+'/meta.json','w'))
 vl=bpy.context.view_layer
 def lc(name, layer=vl.layer_collection):
     if layer.name==name: return layer
@@ -59,10 +60,13 @@ def car_border(car):
     return (max(0,min(u.x for u in uv)),min(1,max(u.x for u in uv)),max(0,min(u.y for u in uv)),min(1,max(u.y for u in uv)))
 if 'bg_broken_cars' in which:
     set_cars(True); set_alpha(False)
+    bpy.context.view_layer.update()
     r.use_border=True; r.use_crop_to_border=False
     for i,car in enumerate(intact):
         if '_Beam' in car.name: continue
-        r.border_min_x,r.border_max_x,r.border_min_y,r.border_max_y=car_border(car)
+        b=car_border(car); print('border',car.name,[round(v,3) for v in b],flush=True)
+        if b[1]-b[0]<0.01 or b[3]-b[2]<0.01: continue
+        r.border_min_x,r.border_max_x,r.border_min_y,r.border_max_y=b
         r.filepath=OUT+'/bgb_%s.png'%car.name
         t=time.time(); bpy.ops.render.render(write_still=True); print('JOB car',car.name,round(time.time()-t),flush=True)
     r.use_border=False

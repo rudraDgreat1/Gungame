@@ -144,6 +144,11 @@ func _on_joined() -> void:
 
 
 func _on_host_lost() -> void:
+	if phase == "results":
+		# Stay on the results screen; its Leave button goes back to the menu.
+		Net.leave()
+		message.emit("The host left. Press Leave when you're done.")
+		return
 	leave_lobby("The host closed the lobby.")
 
 
@@ -154,9 +159,10 @@ func _on_peer_connected(_id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if not Net.is_host():
 		return
+	var who := display_name(id)
 	if players.erase(id):
 		_broadcast_lobby()
-		message.emit("A player left.")
+		message.emit("%s left the match." % who if phase == "match" else "A player left.")
 
 
 @rpc("any_peer", "reliable")
@@ -310,6 +316,19 @@ func end_match(rows: Array) -> void:
 	# The host leaves the match a moment later, so late packets from players still find it.
 	phase = "results"
 	get_tree().create_timer(0.4).timeout.connect(_show_results.bind(rows))
+
+
+## Host only: the host quit from the Esc menu. Everyone else gets the results
+## (without the host), then the host goes back to the menu.
+func host_quit_match(rows: Array) -> void:
+	if not Net.is_host():
+		return
+	if players.size() > 1:
+		_show_results.rpc(rows)
+		phase = "results"
+		get_tree().create_timer(0.5).timeout.connect(leave_lobby.bind("You left the match."))
+	else:
+		leave_lobby("You left the match.")
 
 
 @rpc("authority", "reliable")

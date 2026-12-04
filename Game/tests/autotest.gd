@@ -26,6 +26,17 @@ func _process(delta: float) -> void:
 	if role == "tilt":
 		_tilt(sname, scene)
 		return
+	if role == "ui":
+		_ui(sname, scene)
+		return
+	if role == "heal":
+		_heal(sname, scene)
+		return
+	if role.begins_with("fq"):
+		_fq(sname, scene)
+		if t > 60:
+			say("TIMEOUT fq step=%d scene=%s" % [_f, sname]); get_tree().quit(1)
+		return
 	if role == "shots":
 		_shots(sname, scene)
 		return
@@ -39,7 +50,7 @@ func _process(delta: float) -> void:
 		_host(sname, scene)
 	else:
 		_client(sname, scene)
-	if t > 70:
+	if t > 160:
 		say("TIMEOUT step=%d scene=%s" % [step, sname])
 		get_tree().quit(1)
 
@@ -271,7 +282,13 @@ func _tilt(sname: String, scene: Node) -> void:
 	elif _tl == 5 and t > 0.6:
 		_save(scene, "tilt_front"); Input.action_press("fire"); t = 0.0; _tl = 6
 	elif _tl == 6 and t > 0.25:
-		_save(scene, "tilt_firing"); Input.action_release("fire"); get_tree().quit(0)
+		_save(scene, "tilt_firing"); Input.action_release("fire")
+		scene._set_hp(Net.my_id(), 30, true, scene.me.position + Vector2(-150, 40))
+		t = 0.0; _tl = 7
+	elif _tl == 7 and t > 0.12:
+		_save(scene, "blood_lowhp"); t = 0.0; _tl = 8
+	elif _tl == 8 and t > 1.0:
+		_save(scene, "blood_stains"); get_tree().quit(0)
 
 
 func _save(_scene: Node, n: String) -> void:
@@ -376,3 +393,120 @@ func _abil_round(scene: Node) -> void:
 			_hp0 - other.hp, str(other.slow_left > 0.0), scene.bullets.get_child_count(), scene.fx_layer.get_child_count()])
 		_ti += 1
 		t = 0.0
+
+
+# ---- role "ui": screenshots of the menu, settings, in-game timer, Esc menu and results
+var _u := 0
+func _ui(sname: String, scene: Node) -> void:
+	if _u == 0 and sname == "Menu" and t > 0.8:
+		_save(scene, "ui_menu"); scene._show_settings(); t = 0.0; _u = 1
+	elif _u == 1 and t > 0.3:
+		_save(scene, "ui_settings"); scene._close_overlay()
+		Game.host_lobby(); _u = 2
+	elif _u == 2 and sname == "Lobby":
+		Game.open_character_select(); _u = 3
+	elif _u == 3 and sname == "Select" and t > 1.5:
+		Game.pick_character(3); Game.lock_in(); Game.start_match(); _u = 4
+	elif _u == 4 and sname == "Match" and scene.running:
+		t = 0.0; _u = 5
+	elif _u == 5 and t > 0.8:
+		_save(scene, "ui_timer")
+		var ev := InputEventAction.new(); ev.action = "ui_cancel"; ev.pressed = true
+		Input.parse_input_event(ev); t = 0.0; _u = 6
+	elif _u == 6 and t > 0.3:
+		say("menu open=%s" % scene.hud.menu_open)
+		_save(scene, "ui_pause"); scene.hud._show_pause_settings(); t = 0.0; _u = 7
+	elif _u == 7 and t > 0.3:
+		_save(scene, "ui_pause_settings")
+		var ev := InputEventAction.new(); ev.action = "ui_cancel"; ev.pressed = true
+		Input.parse_input_event(ev); t = 0.0; _u = 8
+	elif _u == 8 and t > 0.3:
+		say("menu open after esc=%s" % scene.hud.menu_open)
+		scene.time_left = 0.5; _u = 9
+	elif _u == 9 and sname == "Results" and t > 1.0:
+		_save(scene, "ui_results"); get_tree().quit(0)
+
+
+# ---- roles "fq_host_<who>" / "fq_client_<who>": 2-player match where <who>
+# (host or client) quits from the Esc menu. The other one should get the results.
+var _f := 0
+func _fq(sname: String, scene: Node) -> void:
+	var is_host := role.begins_with("fq_host")
+	var quitter := role.ends_with("_host")
+	var i_quit := quitter == is_host
+	if _f == 0 and sname == "Menu" and t > (0.5 if is_host else 2.0):
+		if is_host:
+			Game.host_lobby()
+		else:
+			Game.join_lobby(Net.code_from_ip(Net.get_lan_ip()))
+		_f = 1
+	elif _f == 1 and is_host and sname == "Lobby" and Game.players.size() >= 2:
+		Game.open_character_select(); _f = 2
+	elif _f == 1 and not is_host and sname == "Select":
+		Game.pick_character(2); Game.lock_in(); _f = 3
+	elif _f == 2 and sname == "Select" and Game.players.size() >= 2 and Game.players.values().all(func(p): return p.locked or p.char < 0):
+		Game.pick_character(7); Game.lock_in()
+		get_tree().create_timer(0.5).timeout.connect(Game.start_match); _f = 3
+	elif _f == 3 and sname == "Match" and scene.running:
+		t = 0.0; _f = 4
+	elif _f == 4 and t > 2.0:
+		if i_quit:
+			say("quitting from the Esc menu")
+			scene.quit_match()
+			_f = 5
+		else:
+			_f = 6
+	elif _f == 5 and sname == "Menu":
+		say("QUITTER back at menu, notice='%s' phase=%s" % [Game.pending_notice, Game.phase])
+		t = 0.0; _f = 7
+	elif _f == 6 and sname == "Results":
+		say("WINNER sees results: %s" % str(Game.last_results.map(func(r): return r.name)))
+		t = 0.0; _f = 8
+	elif _f == 7 and t > 1.0:
+		get_tree().quit(0)
+	elif _f == 8 and t > 2.0:
+		say("still on %s after 2 s" % sname); get_tree().quit(0)
+
+
+# ---- role "heal": solo match. Die, respawn, walk onto your own heal pack.
+var _h := 0
+var _pack_pos := Vector2.ZERO
+func _heal(sname: String, scene: Node) -> void:
+	if _h == 0 and sname == "Menu" and t > 0.5:
+		Game.host_lobby(); _h = 1
+	elif _h == 1 and sname == "Lobby":
+		Game.open_character_select(); _h = 2
+	elif _h == 2 and sname == "Select" and t > 1.5:
+		Game.pick_character(5); Game.lock_in(); Game.start_match(); _h = 3
+	elif _h == 3 and sname == "Match" and scene.running and t > 0.5:
+		var id := Net.my_id()
+		scene.shield[id] = false
+		scene.me.position = Vector2(960, 700)
+		_pack_pos = scene.me.position
+		scene.host_damage(id, id, 999, true)
+		say("died, packs=%d" % scene.heal_packs.size())
+		t = 0.0; _h = 4
+	elif _h == 4 and t > 0.4:
+		_h = 5
+		scene.camera.position = _pack_pos
+		scene.hud._respawn.visible = false
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_save(scene, "heal_pack"); scene.hud._respawn.visible = true
+	elif _h == 5 and scene.me.alive:
+		var id := Net.my_id()
+		scene.hp[id] = 30; scene._set_hp.rpc(id, 30, false)
+		scene.me.ammo = 3; scene.me.reserve = 0
+		say("respawned, hp=30 ammo=3/0, walking onto the pack (life %.1f)" % scene.heal_packs.values()[0].life)
+		scene.me.position = _pack_pos
+		t = 0.0; _h = 6
+	elif _h == 6 and t > 0.5:
+		say("after pack: hp=%d ammo=%d/%d packs=%d" % [scene.me.hp, scene.me.ammo, scene.me.reserve, scene.heal_packs.size()])
+		_save(scene, "heal_taken")
+		var id := Net.my_id()
+		scene.shield[id] = false
+		scene.host_damage(id, id, 999, true)
+		t = 0.0; _h = 7
+	elif _h == 7 and t > 7.6:
+		say("pack left alone 7.6 s: packs=%d" % scene.heal_packs.size())
+		get_tree().quit(0)

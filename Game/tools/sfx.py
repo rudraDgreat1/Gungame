@@ -118,3 +118,57 @@ save("glass",verb(x,0.25,0.3),0.6)
 d=0.06
 save("click",bp(noise(d),1500,6000)*env(d,0.0003,0.005)+np.sin(2*np.pi*1200*t(d))*env(d,0.0005,0.012)*0.5,0.45)
 print("ok")
+
+# heartbeat (low HP): "lub-dub", two soft low thumps
+def thump(f, d, g):
+    tt=t(d); x=np.sin(2*np.pi*f*tt*(1-0.25*tt/d))*env(d,0.004,0.07)
+    return lp(x+0.25*lp(noise(d),180)*env(d,0.002,0.04),400)*g
+hb=pad(np.zeros(1),0.55); hb=at(hb,thump(58,0.22,1.0),0.0); hb=at(hb,thump(52,0.2,0.7),0.17)
+save('heartbeat',hb,0.95)
+
+# ---- ability gunshots: a base shot (normal / bass-boosted Big Bore / Shotgun
+# blast) plus a short layer per ability so every bullet type sounds different.
+def bassboost(d=0.8):
+    x=gunshot(d,1300,60,0.32,True)
+    tt=t(d); sub=np.sin(2*np.pi*(48+40*np.exp(-tt/0.05))*tt)*env(d,0.002,0.22)*1.6
+    return np.tanh(1.8*(x+sub))
+save("shot_bass",bassboost(),0.95)
+def blast(d=0.6):
+    n=noise(d); x=gunshot(d,1900,90,0.22,True)
+    return np.tanh(1.5*(x+lp(n,2500)*env(d,0.002,0.08)*1.2))
+save("shot_shotgun",blast(),0.9)
+def layer(name,x,g=0.7): save("ab_"+name,x,g)
+# ricochet: metallic ping that bends down
+d=0.45; tt=t(d)
+layer("ricochet",np.sin(2*np.pi*(3200-1500*tt/d)*tt)*env(d,0.002,0.09)+0.4*np.sin(2*np.pi*(4700-2000*tt/d)*tt)*env(d,0.002,0.05),0.5)
+# piercing: supersonic snap, very bright
+d=0.2; layer("piercing",hp(noise(d),5000)*env(d,0.0003,0.01)+sweep(d,6000,2500)*env(d,0.001,0.03)*0.5,0.6)
+# splitter: glassy split, two quick ticks
+d=0.3; x=np.zeros(int(SR*d)); b=bell(2600,0.2,0.03); at(x,b,0.0); at(x,bell(3400,0.2,0.03),0.03)
+layer("splitter",x,0.45)
+# phantom: ghostly airy whoosh with long verb
+d=0.6; n=noise(d); layer("phantom",verb(bp(n,900,3000)*np.sin(np.pi*t(d)/d)**2*0.8+sweep(d,700,350)*env(d,0.02,0.2)*0.3,0.5,0.6),0.45)
+# boomerang: whirr (amplitude wobble)
+d=0.5; tt=t(d); layer("boomerang",bp(noise(d),500,2200)*(0.5+0.5*np.sin(2*np.pi*22*tt))*env(d,0.01,0.2),0.45)
+# seeker: rising lock-on chirp
+d=0.3; tt=t(d); layer("seeker",np.sign(np.sin(2*np.pi*(900+2400*tt/d)*tt))*env(d,0.003,0.08)*0.5,0.35)
+# long shot: sniper crack with a long echo
+d=1.0; x=np.zeros(int(SR*d)); s=gunshot(0.4,3500,130,0.12)*0.7
+at(x,s,0); at(x,lp(s,1500)*0.35,0.22); at(x,lp(s,1000)*0.18,0.45)
+layer("long_shot",x,0.55)
+# twin barrel: a second, slightly higher shot right after
+d=0.5; x=np.zeros(int(SR*d)); at(x,gunshot(0.4,2800,130,0.12),0.055); layer("twin_barrel",x,0.6)
+# cluster: hollow launcher thoomp
+d=0.35; tt=t(d); layer("cluster",np.tanh(2*(sweep(d,180,70)*env(d,0.002,0.07)+lp(noise(d),500)*env(d,0.001,0.03))),0.7)
+# frost: icy shimmer, high bells and crackle
+d=0.6; x=np.zeros(int(SR*d))
+for f,dl in [(2800,0),(3700,0.02),(4600,0.045),(5600,0.07)]: at(x,bell(f,0.5,0.09)*0.6,dl)
+x+=hp(noise(d),6000)*env(d,0.001,0.05)*0.5
+layer("frost",verb(x,0.3,0.3),0.45)
+# incendiary: whoosh of flame plus sizzle
+d=0.55; n=noise(d); layer("incendiary",lp(n,1400)*np.sin(np.pi*t(d)/d)*0.9+bp(n,3000,9000)*(rng.random(len(n))<0.02)*1.5*env(d,0.01,0.25),0.6)
+# gravity: deep warping wobble that bends down
+d=0.7; tt=t(d); layer("gravity",np.sin(2*np.pi*(260*np.exp(-tt/0.25)+50)*tt)*(0.6+0.4*np.sin(2*np.pi*9*tt))*env(d,0.01,0.25)+lp(noise(d),300)*env(d,0.01,0.2)*0.4,0.7)
+# shock: electric buzz
+d=0.35; tt=t(d); saw=2*((110*tt)%1)-1
+layer("shock",np.tanh(3*(saw*0.6+bp(noise(d),2000,8000)*0.5))*env(d,0.002,0.08),0.5)

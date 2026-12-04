@@ -23,4 +23,8 @@ ran when they were made (`/tmp/...`); change them to your own folders first.
 
 Order for a new tilted map: `tilt_map.py` then `tilt_cut.py`.
 Order for new characters: `tilt_chars.py` then `tilt_sheet.py`.
-The camera angle (42 degrees) must match in `tilt_map.py`, `tilt_chars.py` and `game/view.gd`.
+The camera angle (55 degrees, `PITCH`) must match in `tilt_map.py`, `tilt_chars.py` and `game/view.gd`.
+
+## music.py
+Makes the background music loop (`assets/music/theme.ogg`): `python music.py theme.wav`, then
+`ffmpeg -i theme.wav -c:a libvorbis -q:a 4 theme.ogg`. Tempo, chords and length are at the top.

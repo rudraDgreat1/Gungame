@@ -18,6 +18,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 
+Prefs="*res://game/prefs.gd"
 Net="*res://net/net.gd"
 Game="*res://game/game.gd"
 Sfx="*res://game/sfx.gd"

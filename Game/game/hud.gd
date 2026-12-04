@@ -8,8 +8,8 @@ var match_node: Node
 var _root: Control
 var _hp_fill: ColorRect
 var _hp_bar: Control
-var _dash: Panel
-var _dash_label: Label
+var _dash: Array[Panel] = []        # one box per dash charge
+var _dash_label: Array[Label] = []
 var _ammo: Label
 var _reserve: Label
 var _reload: Label
@@ -21,11 +21,17 @@ var _resp_bar: ColorRect
 var _resp_left := 0.0
 var _invincible: Label
 var _hurt: ColorRect
+var _low: TextureRect               # red pulsing edges when HP is low
+var _beat := 0.0
 var _cross: Control
 var _flashes: Node2D
 var _slots: Control
 var _ammo_row: Control
 var _board: Control
+var _timer: Label                  # top centre: time left in the match
+var _menu: Control                  # Esc menu
+var menu_open := false
+var input_block := 0.0              # a moment after closing the menu, so the click doesn't fire
 
 
 func _ready() -> void:
@@ -53,6 +59,24 @@ func _ready() -> void:
 	_root.add_child(vig)
 
 	_hurt = UI.fill(_root, Color(0.77, 0.12, 0.08, 0.0))
+
+	# low HP: red edges that pulse with a heartbeat (see LOW_HP)
+	_low = TextureRect.new()
+	var lg := Gradient.new()
+	lg.set_color(0, Color(0.6, 0.0, 0.02, 0.0))
+	lg.add_point(0.5, Color(0.6, 0.0, 0.02, 0.0))
+	lg.set_color(lg.get_point_count() - 1, Color(0.75, 0.02, 0.04, 0.85))
+	var lgt := GradientTexture2D.new()
+	lgt.gradient = lg
+	lgt.fill = GradientTexture2D.FILL_RADIAL
+	lgt.fill_from = Vector2(0.5, 0.5)
+	lgt.fill_to = Vector2(1.05, 1.05)
+	_low.texture = lgt
+	_low.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_low.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_low.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_low.modulate.a = 0.0
+	_root.add_child(_low)
 
 	# bottom-left: health + dash
 	var pl := PanelContainer.new()
@@ -99,15 +123,21 @@ func _ready() -> void:
 	tick.size = Vector2(2, 26)
 	tick.position = Vector2(159, -4)
 	_hp_bar.add_child(tick)
-	_dash = Panel.new()
-	_dash.custom_minimum_size = Vector2(44, 44)
-	_dash.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(_dash)
-	_dash_label = UI.label("»", "big", 22, UI.DARK)
-	_dash_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_dash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_dash.add_child(_dash_label)
+	var dash_row := HBoxContainer.new()
+	dash_row.add_theme_constant_override("separation", 8)
+	col.add_child(dash_row)
+	for i in Tuning.DASH_MAX:
+		var box := Panel.new()
+		box.custom_minimum_size = Vector2(44, 44)
+		box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		dash_row.add_child(box)
+		var lbl := UI.label("»", "big", 22, UI.DARK)
+		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		box.add_child(lbl)
+		_dash.append(box)
+		_dash_label.append(lbl)
 
 	# bottom-right: ammo
 	var ammo_row := HBoxContainer.new()
@@ -151,6 +181,23 @@ func _ready() -> void:
 	_feed.add_theme_constant_override("separation", 6)
 	_feed.position = Vector2(44, 28)
 	_root.add_child(_feed)
+
+	# top centre: match timer
+	var tbox := VBoxContainer.new()
+	tbox.add_theme_constant_override("separation", -6)
+	tbox.anchor_left = 0.5
+	tbox.anchor_right = 0.5
+	tbox.offset_left = -100
+	tbox.offset_right = 100
+	tbox.offset_top = 18
+	tbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(tbox)
+	var tcap := UI.label("Time left", "lbl", 11)
+	tcap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tbox.add_child(tcap)
+	_timer = UI.label("00:00", "big", 38)
+	_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tbox.add_child(_timer)
 
 	# "INVINCIBLE" under you while the spawn shield is on
 	_invincible = UI.label("Invincible", "cap", 15, Color("#9fd8ff"))
@@ -237,18 +284,25 @@ func _process(delta: float) -> void:
 		_feed.visible = not show
 	if show:
 		_board.queue_redraw()
+	var tl := maxf(0.0, match_node.time_left)
+	_timer.text = "%02d:%02d" % [int(ceilf(tl)) / 60, int(ceilf(tl)) % 60]
+	_timer.add_theme_color_override("font_color", UI.RUST if tl <= 30.0 and match_node.running else UI.INK)
+	input_block = maxf(0.0, input_block - delta)
 	var frac := clampf(float(me.hp) / Tuning.MAX_HP, 0.0, 1.0)
 	_hp_fill.size.x = 320.0 * frac
 	_hp_fill.color = UI.HP_GREEN if frac > 0.25 else Color("#ff5a3c")
-	_dash.add_theme_stylebox_override("panel", UI.box(UI.INK) if me.has_dash
-		else UI.box(Color(0, 0, 0, 0), Color(UI.INK, 0.25), 2))
-	_dash_label.add_theme_color_override("font_color", UI.DARK if me.has_dash else Color(UI.INK, 0.25))
+	for i in _dash.size():
+		var full: bool = i < me.dashes
+		_dash[i].add_theme_stylebox_override("panel", UI.box(UI.INK) if full
+			else UI.box(Color(0, 0, 0, 0), Color(UI.INK, 0.25), 2))
+		_dash_label[i].add_theme_color_override("font_color", UI.DARK if full else Color(UI.INK, 0.25))
 	_ammo.text = str(me.ammo)
 	_reserve.text = str(me.reserve)
 	_ammo.add_theme_color_override("font_color", UI.RUST if me.ammo == 0 else UI.INK)
 	_reload.text = "Reloading" if me.reload_left > 0.0 else ("Press R" if me.ammo == 0 and me.reserve == 0 else "")
 	_invincible.visible = me.alive and me.shielded
 	_hurt.color.a = move_toward(_hurt.color.a, 0.0, delta * 1.5)
+	_update_low_hp(me, frac, delta)
 	if _respawn.visible:
 		_resp_left = max(0.0, _resp_left - delta)
 		_resp_count.text = str(ceili(_resp_left)) if _resp_left > 0.0 else "0"
@@ -286,7 +340,7 @@ func _draw_slots() -> void:
 
 func _draw_cross() -> void:
 	var me: Player = match_node.me
-	if me == null or not me.alive:
+	if me == null or not me.alive or menu_open:
 		return
 	var m := _cross.get_local_mouse_position()
 	var gap := 8.0 + me.spread_now() * 2.0
@@ -294,6 +348,25 @@ func _draw_cross() -> void:
 	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		_cross.draw_line(m + d * gap, m + d * (gap + 18.0), c, 2.5, true)
 	_cross.draw_circle(m, 2.5, c)
+
+
+## Low HP: below LOW_HP the screen edges pulse red with a heartbeat that gets
+## faster and stronger the lower you are.
+const LOW_HP := 0.25
+
+func _update_low_hp(me: Player, frac: float, delta: float) -> void:
+	if not me.alive or frac >= LOW_HP:
+		_low.modulate.a = move_toward(_low.modulate.a, 0.0, delta * 2.0)
+		_beat = 0.0
+		return
+	var danger := 1.0 - frac / LOW_HP            # 0 at the line, 1 near death
+	var period := lerpf(1.0, 0.6, danger)        # seconds per beat
+	_beat += delta
+	if _beat >= period:
+		_beat = 0.0
+		Sfx.play("heartbeat")
+	var pulse := exp(-_beat * 7.0)               # sharp on the beat, then eases off
+	_low.modulate.a = lerpf(0.35, 0.65, danger) + 0.35 * pulse
 
 
 func hurt() -> void:
@@ -432,3 +505,70 @@ func _draw_board() -> void:
 		_txt(c, name_f, Vector2(x1 - 220, by), str(r.kills), 22, UI.INK, HORIZONTAL_ALIGNMENT_RIGHT, 130)
 		_txt(c, name_f, Vector2(x1 - 100, by), str(r.deaths), 22, UI.INK, HORIZONTAL_ALIGNMENT_RIGHT, 100)
 		y += 52.0
+
+
+# ------------------------------------------------------------------ Esc menu
+# The match keeps running underneath (it's multiplayer): you stand still while
+# it's open and can still be shot.
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if menu_open:
+			close_menu()
+		else:
+			_show_pause()
+
+
+## Players can't move or shoot while this is true.
+func blocks_input() -> bool:
+	return menu_open or input_block > 0.0
+
+
+func _menu_panel(title: String, height: float) -> Control:
+	if _menu:
+		_menu.queue_free()
+	menu_open = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_menu = Control.new()
+	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_menu)
+	UI.fill(_menu, Color(0.055, 0.047, 0.043, 0.7))
+	var s := UI.stage(_menu)
+	var p := UI.panel(Rect2(420, (900 - height) / 2.0, 600, height))
+	s.add_child(p)
+	UI.place(p, UI.label(title, "big", 48), Vector2(48, 36))
+	return p
+
+
+func _show_pause() -> void:
+	var p := _menu_panel("PAUSED", 470)
+	var back := UI.button("BACK TO GAME", "ESC", "pri", Vector2(504, 64))
+	UI.place(p, back, Vector2(48, 120))
+	back.pressed.connect(close_menu)
+	var set_btn := UI.button("SETTINGS", "", "out", Vector2(504, 64))
+	UI.place(p, set_btn, Vector2(48, 196))
+	set_btn.pressed.connect(_show_pause_settings)
+	var quit := UI.button("QUIT GAME", "FORFEIT", "out", Vector2(504, 64))
+	UI.place(p, quit, Vector2(48, 272))
+	quit.pressed.connect(func(): match_node.quit_match())
+	var note := UI.label("The match keeps going while this is open.\nQuitting forfeits: with 2 players, the other one wins.",
+		"typ", 14, Color(UI.INK, 0.6))
+	UI.place(p, note, Vector2(48, 362))
+
+
+func _show_pause_settings() -> void:
+	var p := _menu_panel("SETTINGS", 520)
+	Prefs.build_rows(p, Vector2(48, 116), _show_pause_settings)
+	var back := UI.button("BACK", "", "out", Vector2(504, 60))
+	UI.place(p, back, Vector2(48, 424))
+	back.pressed.connect(_show_pause)
+
+
+func close_menu() -> void:
+	if _menu:
+		_menu.queue_free()
+		_menu = null
+	menu_open = false
+	input_block = 0.2
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN

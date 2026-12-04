@@ -7,8 +7,8 @@ sc=bpy.context.scene
 ALL=['Arya','Vinay','Anagh','Abhyudeet','Tan','Smit','Aryan','Rudransh']
 NAMES=[n for n in ALL if n in sys.argv[1:]] or ALL
 OUT='/tmp/tiltgrid'; os.makedirs(OUT,exist_ok=True)
-PITCH=math.radians(42.0); K=math.cos(PITCH); H=math.sin(PITCH)
-CELL=160; PXM=80.0; CM=CELL/PXM; N=4
+PITCH=math.radians(float(os.environ.get('PITCH','55'))); K=math.cos(PITCH); H=math.sin(PITCH)
+CELL=192; PXM=96.0; CM=CELL/PXM; N=4
 sc.render.engine='BLENDER_EEVEE'
 sc.render.film_transparent=True
 sc.render.resolution_x=sc.render.resolution_y=CELL*N
@@ -38,7 +38,7 @@ cam=bpy.data.cameras.new('GameCam'); cam.type='ORTHO'; cam.ortho_scale=CM*N
 co=bpy.data.objects.new('GameCam',cam); sc.collection.objects.link(co); sc.camera=co
 for o in bpy.data.objects:
     if o.name.endswith('_NeonRing'): o.hide_render=True
-CENTER_Z=0.8
+CENTER_Z=0.6
 # grid origin far from the source characters
 O=Vector((100,100,0))
 up=Vector((0,K,H))

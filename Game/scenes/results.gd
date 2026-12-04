@@ -42,7 +42,7 @@ func _ready() -> void:
 
 	UI.place(s, UI.label("Match complete · %s · %d:00" % [str(Game.settings.map).capitalize(), Game.match_minutes],
 		"cap", 15, UI.RUST), Vector2(64, 66))
-	UI.place(s, UI.label("%s IS TOP OF THE HILL." % winner.to_upper(), "big", 76, UI.DARK), Vector2(64, 84))
+	UI.place(s, UI.label("%s IS ON TOP OF THE HILL." % winner.to_upper(), "big", 76, UI.DARK), Vector2(64, 84))
 	var fin := VBoxContainer.new()
 	fin.alignment = BoxContainer.ALIGNMENT_END
 	fin.size = Vector2(300, 170)

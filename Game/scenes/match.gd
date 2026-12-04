@@ -11,10 +11,14 @@ var hud: Hud
 var bullets: Node2D
 var car_lights: Array[CarLights] = []
 var car_broken: Array[Sprite2D] = []   # damaged version of each car, shown once it breaks
+var blood_layer: Node2D    # hit splatters (visual only)
+var shake := 0.0           # screen shake strength in px, fades out
 var car_prop: Array = []               # car index -> [intact overlay, wreck overlay]
 var car_hits := {}         # host: car index -> hits taken
 var fx_layer: Node2D       # ability leftovers: fire, vortexes, blasts, zaps
 var pickups := {}          # spot index -> Pickup (everyone)
+var heal_packs := {}      # pack number -> HealPack (everyone)
+var _heal_next := 0
 var held := {}             # id -> [{a: ability, t: seconds left}] (everyone; host decides)
 var scores := {}           # id -> [kills, deaths] (everyone; for the Tab leaderboard)
 
@@ -38,6 +42,9 @@ func _ready() -> void:
 	fx_layer = Node2D.new()
 	fx_layer.name = "Effects"
 	add_child(fx_layer)
+	blood_layer = Node2D.new()
+	blood_layer.name = "Blood"
+	add_child(blood_layer)
 	bullets = Node2D.new()
 	bullets.name = "Bullets"
 	add_child(bullets)
@@ -129,6 +136,26 @@ func _build_arena() -> void:
 		car_lights.append(cl)
 
 
+## Gunshot sound: a base shot (Big Bore = bass-boosted, Shotgun = blast) plus a
+## short layer for each ability held, so every bullet type sounds different.
+func _shot_sound(mask: int, origin: Vector2, mine: bool) -> void:
+	var base := "shot"
+	if Abilities.has(mask, Abilities.BIG_BORE):
+		base = "shot_bass"
+	elif Abilities.has(mask, Abilities.SHOTGUN):
+		base = "shot_shotgun"
+	Sfx.play_at(base, origin, mine)
+	for a in Abilities.LIST.size():
+		var key: String = "ab_" + Abilities.LIST[a].key
+		if Abilities.has(mask, a) and Sfx.has(key):
+			Sfx.play_at(key, origin, mine)
+
+
+## Screen shake (your own view only): a shot, a hit you take, a blast nearby.
+func add_shake(px: float) -> void:
+	shake = maxf(shake, px)
+
+
 ## Tall props cut out of the map render: drawn again over a player who walks
 ## behind them. Each is sorted by its front edge on the ground.
 func _build_props(holder: Node2D) -> void:
@@ -159,6 +186,8 @@ func _prop_sprite(path: String, at: Vector2, front: float) -> Sprite2D:
 func _process(delta: float) -> void:
 	if me:
 		camera.position = me.position
+	shake = move_toward(shake, 0.0, delta * 40.0)
+	camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
 	if Net.is_host() and not running:
 		_try_start()
 	if running and not ended:
@@ -166,6 +195,7 @@ func _process(delta: float) -> void:
 		_tick_held(delta)
 		if Net.is_host():
 			_host_pickups(delta)
+			_host_heal_packs()
 			if time_left <= 0.0:
 				_finish()
 
@@ -200,6 +230,9 @@ func _on_peer_left(id: int) -> void:
 		hp.erase(id)
 		dead.erase(id)
 		shield.erase(id)
+	# Forfeit: once only one player is left, they win.
+	if Net.is_host() and running and not ended and players.size() <= 1:
+		_finish()
 
 
 # ---------------------------------------------------------------- firing
@@ -231,6 +264,7 @@ func _count_shot(id: int) -> void:
 func _spawn_bullet(id: int, origin: Vector2, angle: float, mask: int) -> void:
 	if not players.has(id):
 		return
+	players[id].muzzle_flash = 1.0
 	var col: Color = players[id].color
 	var group := {}
 	var shots := []   # [offset along the side, angle offset]
@@ -253,7 +287,7 @@ func _spawn_bullet(id: int, origin: Vector2, angle: float, mask: int) -> void:
 			Abilities.has(mask, Abilities.SHOTGUN))
 		bullets.add_child(b)
 	hud.muzzle_flash(players[id], origin, angle)
-	Sfx.play_at("shot_big" if Abilities.has(mask, Abilities.SHOTGUN) or Abilities.has(mask, Abilities.BIG_BORE) else "shot", origin, id == Net.my_id())
+	_shot_sound(mask, origin, id == Net.my_id())
 
 
 func bullet_count(id: int) -> int:
@@ -383,7 +417,8 @@ func host_damage(victim: int, shooter: int, amount: int, was_hit: bool) -> int:
 	hp[victim] = max(0, before - amount)
 	if stats.has(shooter) and shooter != victim:
 		stats[shooter].damage += before - hp[victim]
-	_set_hp.rpc(victim, hp[victim], was_hit)
+	var from: Vector2 = players[shooter].position if players.has(shooter) and shooter != victim else players[victim].position
+	_set_hp.rpc(victim, hp[victim], was_hit, from)
 	if hp[victim] <= 0:
 		_kill(victim, shooter)
 	return before - hp[victim]
@@ -408,6 +443,9 @@ func _kill(victim: int, killer: int) -> void:
 	_scores_sync.rpc(ids, ks, ds)
 	held[victim] = []
 	_held_sync.rpc(victim, PackedInt32Array(), PackedFloat32Array())
+	if players.has(victim):
+		_heal_next += 1
+		_heal_drop.rpc(_heal_next, players[victim].position)
 	get_tree().create_timer(Tuning.RESPAWN_TIME).timeout.connect(_respawn_host.bind(victim))
 
 
@@ -511,6 +549,51 @@ func _shield_changed(id: int, on: bool) -> void:
 	players[id].shielded = on
 	if Net.is_host() and not on:
 		shield[id] = false
+
+
+# ---------------------------------------------------------------- heal packs
+
+## Host: whoever stands on a heal pack takes it; old ones disappear.
+func _host_heal_packs() -> void:
+	for n in heal_packs.keys():
+		var hp_node: HealPack = heal_packs[n]
+		if hp_node.life <= 0.0:
+			_heal_gone.rpc(n, 0, 0)
+			continue
+		for id in players:
+			var p: Player = players[id]
+			if dead.get(id, true) or p.position.distance_to(hp_node.position) > Tuning.RADIUS + Tuning.HEAL_PACK_RADIUS:
+				continue
+			var before: int = hp[id]
+			var after: int = Tuning.HEAL_TO if before < Tuning.HEAL_TO else before + Tuning.HEAL_BONUS
+			hp[id] = mini(Tuning.MAX_HP, after)
+			_set_hp.rpc(id, hp[id], false)
+			_heal_gone.rpc(n, id, hp[id] - before)
+			break
+
+
+@rpc("authority", "call_local", "reliable")
+func _heal_drop(n: int, pos: Vector2) -> void:
+	var pack := HealPack.new()
+	pack.setup(pos)
+	add_child(pack)
+	heal_packs[n] = pack
+
+
+## Pack n is gone: taken by `id` (healed `amount`), or expired when id is 0.
+@rpc("authority", "call_local", "reliable")
+func _heal_gone(n: int, id: int, amount: int) -> void:
+	if not heal_packs.has(n):
+		return
+	heal_packs[n].queue_free()
+	heal_packs.erase(n)
+	if id != 0 and players.has(id):
+		if id == Net.my_id():
+			players[id].refill_ammo()
+			hud.toast("+%d HP · AMMO FULL" % amount if amount > 0 else "AMMO FULL")
+			Sfx.play("heal")
+		else:
+			Sfx.play_at("heal", players[id].position)
 
 
 # ---------------------------------------------------------------- abilities
@@ -626,6 +709,8 @@ func _area_fx(kind: String, pos: Vector2, owner: int, radius: float, end: Vector
 	var fx := AreaFx.new()
 	fx.setup(kind, pos, owner, radius, end, self)
 	fx_layer.add_child(fx)
+	if me and kind == "boom":
+		add_shake(10.0 * clampf(1.0 - me.position.distance_to(pos) / 600.0, 0.0, 1.0))
 	match kind:
 		"boom": Sfx.play_at("boom", pos)
 		"fire": Sfx.play_at("fire", pos)
@@ -663,15 +748,21 @@ func _slowed(id: int, seconds: float) -> void:
 # ---------------------------------------------------------------- everyone
 
 @rpc("authority", "call_local", "reliable")
-func _set_hp(id: int, value: int, was_hit: bool) -> void:
+func _set_hp(id: int, value: int, was_hit: bool, from := Vector2.INF) -> void:
 	if not players.has(id):
 		return
 	var before: int = players[id].hp
 	players[id].hp = value
+	if value < before and from != Vector2.INF and Prefs.blood:
+		var blood := Blood.new()
+		blood.setup(players[id].position, players[id].position - from, (before - value) / 30.0)
+		blood_layer.add_child(blood)
 	if was_hit:
 		players[id].flash = 1.0
 		if id == Net.my_id():
 			hud.hurt()
+			if value < before:
+				add_shake(7.0)
 			Sfx.play("hurt")
 		elif value < before:
 			Sfx.play_at("hit", players[id].position)
@@ -710,6 +801,23 @@ func _respawn(id: int, pos: Vector2) -> void:
 
 func _finish() -> void:
 	ended = true
+	Game.end_match(_result_rows())
+
+
+## Esc menu > Quit game. A player who quits forfeits: they drop out of the
+## results, and if only one player is left that player wins. If the host quits,
+## the match ends for everyone (there's no one else to run it).
+func quit_match() -> void:
+	if not Net.is_host():
+		Game.leave_lobby("You left the match.")
+		return
+	if not ended:
+		ended = true
+		stats.erase(Net.my_id())
+	Game.host_quit_match(_result_rows())
+
+
+func _result_rows() -> Array:
 	var rows := []
 	for id in stats:
 		if not Game.players.has(id):
@@ -724,5 +832,4 @@ func _finish() -> void:
 		if a.deaths != b.deaths:
 			return a.deaths < b.deaths
 		return a.damage > b.damage)
-	Game.end_match(rows)
-
+	return rows

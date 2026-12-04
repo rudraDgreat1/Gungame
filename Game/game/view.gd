@@ -1,4 +1,4 @@
-# View: the tilted 2.5D camera (like a MOBA camera, 42 degrees off straight down).
+# View: the tilted 2.5D camera (55 degrees off straight down).
 # The game itself stays flat: positions, walls, bullets and the network all
 # use ground pixels exactly as before. Only the picture is tilted:
 #  - the camera squashes the ground vertically by K (see Match camera zoom),
@@ -8,14 +8,14 @@
 class_name View
 extends RefCounted
 
-const PITCH_DEG := 42.0
-const K := 0.7431448255       # cos(42): how much the ground is squashed
-const H := 0.6691306064       # sin(42): how much height shows on screen
+const PITCH_DEG := 55.0       # must match tools/tilt_map.py and tilt_chars.py (PITCH)
+const K := 0.5735764364       # cos(55): how much the ground is squashed
+const H := 0.8191520443       # sin(55): how much height shows on screen
 const UPRIGHT := Vector2(1.0, 1.0 / K)
 
 ## Bullets fly at gun height: drawn this many ground px higher, and the mouse
 ## aims at this height so the bullet passes under the cursor.
-const GUN_LIFT := 46.0
+const GUN_LIFT := 73.0
 
 
 ## Ground-px offset (negative y) that shows something h world-px above the ground.
